@@ -26,12 +26,33 @@ import { FoliageSystem } from '../world/FoliageSystem';
 import { MapBuilder } from '../world/MapBuilder';
 import { TerrainSystem } from '../world/TerrainSystem';
 import { ZoneSystem } from '../world/ZoneSystem';
+import type { MultiplayerClient, RemotePlayerStatePayload } from './MultiplayerClient';
 
 const BOT_CALLSIGNS = [
   'Viper-02', 'PineShadow', 'Mossback', 'Kestrel-7', 'Tundra', 'RedClay',
   'ReedLine', 'SlateEye', 'DuneFox', 'Overwatch', 'Driftwood', 'HollowOak',
   'AshRidge', 'Zeroed-1', 'Bracken'
 ];
+
+interface RemotePlayerEntity {
+  id: string;
+  name: string;
+  character: GhillieCharacter;
+  position: THREE.Vector3;
+  targetPosition: THREE.Vector3;
+  yaw: number;
+  targetYaw: number;
+  pitch: number;
+  stance: 'stand' | 'crouch' | 'prone';
+  speed: number;
+  alive: boolean;
+  isScoped: boolean;
+  onLadder: boolean;
+  camoKey: string;
+  kills: number;
+  deaths: number;
+  shotExposure: number;
+}
 
 interface CTFFlagEntity {
   team: 1 | 2;
@@ -56,6 +77,7 @@ export class MatchManager {
   zone: ZoneSystem;
   player: PlayerController;
   bots: SniperAI[] = [];
+  remotePlayers = new Map<string, RemotePlayerEntity>();
   phase: 'prep' | 'live' | 'killcam' | 'spectate' | 'ended' = 'prep';
   elapsedSec = 0;
   phaseTimer = 0;
@@ -100,6 +122,10 @@ export class MatchManager {
   private matchNewAchievements: string[] = [];
   private onMatchEnd?: (summary: MatchSummary) => void;
   private onTrinketToast?: (name: string) => void;
+  private readonly mp: MultiplayerClient | null;
+  private readonly mpUnsubs: (() => void)[] = [];
+  private stateSendAccum = 0;
+  private killcamRemotePos: THREE.Vector3 | null = null;
 
   constructor(
     private readonly engine: Engine,
@@ -110,13 +136,18 @@ export class MatchManager {
     callbacks: {
       onMatchEnd?: (summary: MatchSummary) => void;
       onTrinketToast?: (name: string) => void;
+      mp?: MultiplayerClient | null;
     } = {}
   ) {
     this.config = config;
+    this.mp = config.isMultiplayer ? (callbacks.mp ?? null) : null;
     this.onMatchEnd = callbacks.onMatchEnd;
     this.onTrinketToast = callbacks.onTrinketToast;
     this.mapConfig = getMapConfig(config.mapId);
     this.windSpeed = this.mapConfig.windSpeed;
+    if (config.onlineInit?.windDirRad !== undefined) {
+      this.windDirRad = config.onlineInit.windDirRad;
+    }
 
     this.engine.scene.add(this.worldGroup);
     this.engine.applyAtmosphere(this.mapConfig, config.timeOfDay, false);
@@ -161,6 +192,160 @@ export class MatchManager {
     this.worldGroup.add(pChar.root);
 
     this.setupMatch();
+    this.bindMultiplayerEvents();
+  }
+
+  private bindMultiplayerEvents(): void {
+    if (!this.mp || !this.mp.connected) return;
+
+    this.mpUnsubs.push(
+      this.mp.on('player_state', (msg) => {
+        const id = String(msg.id ?? '');
+        if (!id || id === this.mp!.clientId) return;
+        const st = msg.state as RemotePlayerStatePayload | undefined;
+        if (!st) return;
+        let rp = this.remotePlayers.get(id);
+        if (!rp) {
+          const camo = st.camoLoadout ?? this.storage.profile.camoLoadout;
+          const char = new GhillieCharacter(this.assetLoader, camo);
+          this.worldGroup.add(char.root);
+          rp = {
+            id,
+            name: String(msg.name ?? id),
+            character: char,
+            position: new THREE.Vector3(st.x, st.y, st.z),
+            targetPosition: new THREE.Vector3(st.x, st.y, st.z),
+            yaw: st.yaw,
+            targetYaw: st.yaw,
+            pitch: st.pitch ?? 0,
+            stance: st.stance ?? 'crouch',
+            speed: st.speed ?? 0,
+            alive: st.alive !== false,
+            isScoped: !!st.isScoped,
+            onLadder: !!st.onLadder,
+            camoKey: JSON.stringify(camo),
+            kills: 0,
+            deaths: 0,
+            shotExposure: 0
+          };
+          this.remotePlayers.set(id, rp);
+        } else {
+          rp.targetPosition.set(st.x, st.y, st.z);
+          rp.targetYaw = st.yaw;
+          rp.pitch = st.pitch ?? 0;
+          rp.stance = st.stance ?? 'crouch';
+          rp.speed = st.speed ?? 0;
+          rp.alive = st.alive !== false;
+          rp.isScoped = !!st.isScoped;
+          rp.onLadder = !!st.onLadder;
+          if (st.camoLoadout) {
+            const key = JSON.stringify(st.camoLoadout);
+            if (key !== rp.camoKey) {
+              rp.camoKey = key;
+              rp.character.applyCamoLoadout(st.camoLoadout);
+            }
+          }
+        }
+      }),
+
+      this.mp.on('player_shot', (msg) => {
+        const id = String(msg.id ?? '');
+        const origin = msg.origin as { x: number; y: number; z: number } | undefined;
+        const velocity = msg.velocity as { x: number; y: number; z: number } | undefined;
+        if (!origin || !velocity || id === this.mp!.clientId) return;
+        const rp = this.remotePlayers.get(id);
+        if (rp) {
+          rp.shotExposure = 1.0;
+          rp.character.rifle.triggerMuzzleFlash(!!msg.suppressed);
+        }
+        this.audio.playSpatial(
+          msg.suppressed ? 'rifle_suppressed' : 'rifle_shot',
+          origin,
+          msg.suppressed ? 95 : 260,
+          0.78,
+          this.player.position
+        );
+        this.addTracerSegment(
+          origin,
+          { x: origin.x + velocity.x * 0.08, y: origin.y + velocity.y * 0.08, z: origin.z + velocity.z * 0.08 },
+          '#fff3c4',
+          0.14
+        );
+      }),
+
+      this.mp.on('player_damaged', (msg) => {
+        const dmg = Number(msg.damage ?? 25);
+        this.audio.play('bullet_whizz', 0.72);
+        this.player.takeDamage(dmg);
+      }),
+
+      this.mp.on('player_eliminated', (msg) => {
+        const killerId = String(msg.killerId ?? '');
+        const victimId = String(msg.victimId ?? '');
+        const killerName = String(msg.killerName ?? 'Sniper');
+        const victimName = String(msg.victimName ?? 'Sniper');
+        const distance = Number(msg.distance ?? 0);
+        const isHeadshot = Boolean(msg.isHeadshot);
+        const isPlayerKiller = killerId === this.mp!.clientId;
+        const isPlayerVictim = victimId === this.mp!.clientId;
+
+        if (isPlayerKiller) {
+          this.playerKills++;
+          if (isHeadshot) this.playerHeadshots++;
+          this.playerLongestShot = Math.max(this.playerLongestShot, distance);
+          this.storage.profile.kills++;
+          if (isHeadshot) this.storage.profile.headshots++;
+          this.storage.profile.longestShot = Math.max(this.storage.profile.longestShot, distance);
+          this.hitMarker = 'kill';
+          this.hitMarkerTimer = 0.55;
+          this.audio.play('headshot_confirm', 0.9);
+        }
+
+        const victimRp = this.remotePlayers.get(victimId);
+        if (victimRp) {
+          victimRp.alive = false;
+          victimRp.deaths++;
+        }
+        const killerRp = this.remotePlayers.get(killerId);
+        if (killerRp) killerRp.kills++;
+
+        if (isPlayerVictim) {
+          this.player.alive = false;
+          this.playerDeaths++;
+          this.killcamRemotePos = killerRp ? killerRp.position.clone() : null;
+          this.killcamInfo = {
+            killerName,
+            distance,
+            isHeadshot,
+            rifleName: String(msg.rifleId ?? 'M24').toUpperCase(),
+            camoSummary: 'Online Opponent',
+            remainingSeconds: 4.5
+          };
+          this.phase = 'killcam';
+          this.phaseTimer = 4.5;
+        }
+
+        this.killFeed.push({
+          id: this.killSeq++,
+          killerName,
+          victimName,
+          distanceMeters: distance,
+          isHeadshot,
+          isPlayerKiller,
+          isPlayerVictim,
+          timestamp: this.elapsedSec
+        });
+      }),
+
+      this.mp.on('player_left', (msg) => {
+        const id = String(msg.id ?? '');
+        const rp = this.remotePlayers.get(id);
+        if (rp) {
+          this.worldGroup.remove(rp.character.root);
+          this.remotePlayers.delete(id);
+        }
+      })
+    );
   }
 
   private setupMatch(): void {
@@ -194,12 +379,52 @@ export class MatchManager {
       this.spawnTeamBots();
       if (mode === 'ctf') this.spawnCTFFlags();
     } else {
-      const spawn = this.findSafeSpawn(0);
-      this.player.spawnAt(spawn.x, spawn.y, spawn.z, Math.atan2(-spawn.x, -spawn.z));
+      const onlineSpawn = this.mp ? this.config.onlineInit?.spawns?.[this.mp.clientId] : undefined;
+      const spawn = onlineSpawn
+        ? { x: onlineSpawn.x, y: this.terrain.getHeight(onlineSpawn.x, onlineSpawn.z), z: onlineSpawn.z }
+        : this.findSafeSpawn(0);
+      this.player.spawnAt(spawn.x, spawn.y, spawn.z, onlineSpawn?.yaw ?? Math.atan2(-spawn.x, -spawn.z));
       this.player.team = 0;
       this.phase = isBR ? 'prep' : 'live';
       this.phaseTimer = isBR ? GAME_CONFIG.matchDefaults.battleRoyale.prepDuration : 0;
-      this.spawnBots(this.config.botCount, this.config.botDifficulty);
+
+      if (this.mp && this.mp.currentRoom) {
+        // Spawn real 3D RemotePlayers for every other human in the 5P lobby!
+        for (const member of this.mp.currentRoom.roster) {
+          if (member.id === this.mp.clientId) continue;
+          const sp = this.config.onlineInit?.spawns?.[member.id] ?? { x: 25, z: -25, yaw: 0 };
+          const sy = this.terrain.getHeight(sp.x, sp.z);
+          const char = new GhillieCharacter(this.assetLoader, member.camoLoadout);
+          char.root.position.set(sp.x, sy, sp.z);
+          char.root.rotation.y = sp.yaw;
+          this.worldGroup.add(char.root);
+          this.remotePlayers.set(member.id, {
+            id: member.id,
+            name: member.name,
+            character: char,
+            position: new THREE.Vector3(sp.x, sy, sp.z),
+            targetPosition: new THREE.Vector3(sp.x, sy, sp.z),
+            yaw: sp.yaw,
+            targetYaw: sp.yaw,
+            pitch: 0,
+            stance: 'crouch',
+            speed: 0,
+            alive: true,
+            isScoped: false,
+            onLadder: false,
+            camoKey: JSON.stringify(member.camoLoadout),
+            kills: 0,
+            deaths: 0,
+            shotExposure: 0
+          });
+        }
+        const humanCount = this.mp.currentRoom.roster.length;
+        const maxTotal = this.config.maxPlayers ?? this.mp.currentRoom.maxPlayers ?? 5;
+        const botsNeeded = this.config.fillBots !== false ? Math.max(0, maxTotal - humanCount) : 0;
+        this.spawnBots(botsNeeded, this.config.botDifficulty);
+      } else {
+        this.spawnBots(this.config.botCount, this.config.botDifficulty);
+      }
     }
 
     this.uavTimer = GAME_CONFIG.matchDefaults.deathmatch.uavIntervalSeconds;
@@ -316,6 +541,7 @@ export class MatchManager {
     this.player.spawnAt(pt.x, pt.y, pt.z, Math.atan2(-pt.x, -pt.z));
     this.phase = 'live';
     this.playerRespawnTimer = 0;
+    this.mp?.sendRespawn();
   }
 
   update(dt: number, input: InputManager, overlayOpen: boolean): void {
@@ -390,6 +616,42 @@ export class MatchManager {
     if (fire) {
       this.spawnBullet('player', fire, true);
       for (const b of this.bots) b.hearShot(fire.origin, fire.hearRadius);
+      this.mp?.sendShot(fire.origin, fire.velocity, this.player.rifleId, fire.suppressed);
+    }
+
+    // 20 Hz real-time state sync for 5-player online matches
+    if (this.mp && this.mp.connected) {
+      this.stateSendAccum += dt;
+      if (this.stateSendAccum >= 0.05) {
+        this.stateSendAccum = 0;
+        this.mp.sendState({
+          x: Math.round(this.player.position.x * 100) / 100,
+          y: Math.round(this.player.position.y * 100) / 100,
+          z: Math.round(this.player.position.z * 100) / 100,
+          yaw: Math.round(this.player.yaw * 1000) / 1000,
+          pitch: Math.round(this.player.pitch * 1000) / 1000,
+          stance: this.player.stance,
+          speed: Math.round(this.player.speed * 100) / 100,
+          alive: this.player.alive,
+          isScoped: this.player.opticMode === 'scope',
+          onLadder: this.player.onLadder,
+          camoLoadout: this.player.camoLoadout,
+          rifleId: this.player.rifleId
+        });
+      }
+    }
+
+    // Smoothly interpolate all 3D Remote Players & update scope glare / terrain slope
+    for (const rp of this.remotePlayers.values()) {
+      rp.shotExposure = Math.max(0, rp.shotExposure - dt * 0.42);
+      rp.position.lerp(rp.targetPosition, Math.min(1, dt * 12));
+      let dYaw = ((rp.targetYaw - rp.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+      rp.yaw += dYaw * Math.min(1, dt * 12);
+      rp.character.root.position.copy(rp.position);
+      rp.character.root.rotation.y = rp.yaw;
+      rp.character.alignToSlope(this.terrain.getNormal(rp.position.x, rp.position.z), dt);
+      rp.character.updateAnimation(dt, rp.stance, rp.speed, rp.pitch, rp.onLadder, 0, rp.alive);
+      rp.character.updateScopeGlare(this.engine.camera.position, rp.isScoped);
     }
 
     // Nearby hidden trinket pickup (E)
@@ -616,6 +878,28 @@ export class MatchManager {
           if (hitRange) break;
         }
 
+        // Check hits against Remote Online Players (5-player PvP!)
+        if (bullet.isPlayerOwned && this.remotePlayers.size > 0) {
+          let hitRemote = false;
+          for (const rp of this.remotePlayers.values()) {
+            if (!rp.alive) continue;
+            const res = checkHitboxes(prev, next, rp.character.getHitboxes());
+            if (res) {
+              const dmg = res.part === 'head' ? bullet.headDamage : res.part === 'torso' ? bullet.torsoDamage : bullet.limbDamage;
+              const dist = Math.round(distance3D(bullet.muzzleOrigin, res.point));
+              this.spawnImpact(res.point, res.part === 'head' ? '#d94832' : '#9c6644');
+              this.hitMarker = res.part === 'head' ? 'head' : 'body';
+              this.hitMarkerTimer = 0.4;
+              this.audio.play(res.part === 'head' ? 'headshot_confirm' : 'hit_confirm', 0.85);
+              this.mp?.sendHit(rp.id, dmg, res.part, dist, this.player.rifleId);
+              bullet.alive = false;
+              hitRemote = true;
+              break;
+            }
+          }
+          if (hitRemote) break;
+        }
+
         // Check hits against AI bots
         let entityHit = false;
         for (const bot of this.bots) {
@@ -759,8 +1043,8 @@ export class MatchManager {
   private updateKillcamCamera(dt: number): void {
     this.phaseTimer -= dt;
     if (this.killcamInfo) this.killcamInfo.remainingSeconds = Math.max(0, this.phaseTimer);
-    if (this.killcamKiller) {
-      const kPos = this.killcamKiller.position;
+    const kPos = this.killcamKiller ? this.killcamKiller.position : this.killcamRemotePos;
+    if (kPos) {
       const angle = this.elapsedSec * 0.45;
       this.engine.camera.position.set(kPos.x + Math.cos(angle) * 5.2, kPos.y + 2.4, kPos.z + Math.sin(angle) * 5.2);
       this.engine.camera.lookAt(kPos.x, kPos.y + 0.6, kPos.z);
@@ -833,12 +1117,14 @@ export class MatchManager {
 
     if (this.config.mode === 'battle_royale') {
       const aliveBots = this.bots.filter((b) => b.alive).length;
-      if (this.player.alive && aliveBots === 0) {
+      const aliveRemotes = Array.from(this.remotePlayers.values()).filter((r) => r.alive).length;
+      const aliveOthers = aliveBots + aliveRemotes;
+      if (this.player.alive && aliveOthers === 0 && (this.bots.length + this.remotePlayers.size) > 0) {
         this.storage.profile.brWins++;
         this.storage.profile.brMatches++;
         if (this.storage.unlockAchievement('last_standing')) this.matchNewAchievements.push('Last One Standing Tag');
         this.finishMatch(true, 'Last Sniper Standing');
-      } else if (!this.player.alive && (this.phase === 'spectate' || aliveBots <= 1)) {
+      } else if (!this.player.alive && (this.phase === 'spectate' || aliveOthers <= 1)) {
         this.storage.profile.brMatches++;
         this.finishMatch(false, 'Eliminated from Round');
       }
@@ -974,8 +1260,11 @@ export class MatchManager {
       zoneCountdown: Math.max(0, this.zone.timer),
       inSafeZone: this.zone.isInside(this.player.position.x, this.player.position.z),
       distanceToSafe: Math.max(0, Math.round(this.zone.distanceToEdge(this.player.position.x, this.player.position.z))),
-      aliveCount: this.bots.filter((b) => b.alive).length + (this.player.alive ? 1 : 0),
-      totalCount: this.bots.length + 1,
+      aliveCount:
+        this.bots.filter((b) => b.alive).length +
+        Array.from(this.remotePlayers.values()).filter((r) => r.alive).length +
+        (this.player.alive ? 1 : 0),
+      totalCount: this.bots.length + this.remotePlayers.size + 1,
       scoreAlpha: this.scoreAlpha,
       scoreBravo: this.scoreBravo,
       playerKills: this.playerKills,
@@ -1033,6 +1322,8 @@ export class MatchManager {
   }
 
   dispose(): void {
+    this.mpUnsubs.forEach((fn) => fn());
+    this.mpUnsubs.length = 0;
     this.engine.scene.remove(this.worldGroup);
   }
 }

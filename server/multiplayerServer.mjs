@@ -1,20 +1,105 @@
 /**
- * Lightweight WebSocket Multiplayer Room Server for Ghillie Wars Replica.
- * Supports:
- *  - Public Server Browser listing
- *  - Creating rooms with 6-character join codes
- *  - Joining rooms by code
- *  - Syncing sniper transforms, stances, 5-zone camo loadouts, shots & eliminations
+ * Single-Port HTTP + WebSocket Multiplayer Server for Ghillie Wars Replica (5-Player Online).
  *
- * Run: node server/multiplayerServer.mjs
+ * Serves:
+ *  - Static built frontend from ./dist on http://localhost:3001 (one link for friends!)
+ *  - WebSocket multiplayer endpoint on both /ws and /
+ *
+ * Features:
+ *  - 5-player tuned rooms (configurable maxPlayers 2..8, default 5)
+ *  - Live roster (callsign, ready status, 5-zone camo swatches, alive/health, kills/deaths)
+ *  - Host room settings (map, mode, timeOfDay, maxPlayers, fillBots, durationSeconds)
+ *  - Synchronized match start (matchSeed, zoneAngle, windDirRad, per-player spawns)
+ *  - 20Hz state relay, shot relay, authoritative PvP hit/damage/elimination tracking & chat
+ *
+ * Run: npm run host  (or node server/multiplayerServer.mjs)
  */
 
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { WebSocketServer } from 'ws';
 
 const PORT = Number(process.env.PORT || 3001);
-const wss = new WebSocketServer({ port: PORT });
+const DIST_DIR = path.resolve(process.cwd(), 'dist');
 
-/** @type {Map<string, { code: string, hostId: string, name: string, mapId: string, mode: string, timeOfDay: string, maxPlayers: number, started: boolean, players: Map<string, any> }>} */
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.wav': 'audio/wav',
+  '.ico': 'image/x-icon'
+};
+
+const server = http.createServer((req, res) => {
+  const urlPath = (req.url || '/').split('?')[0];
+  if (urlPath === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    return;
+  }
+  const safePath = path.normalize(urlPath === '/' ? '/index.html' : urlPath).replace(/^(\.\.[\/\\])+/, '');
+  let filePath = path.join(DIST_DIR, safePath);
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(DIST_DIR, 'index.html');
+  }
+  if (!fs.existsSync(filePath)) {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('Ghillie Wars MP Server running. Build dist/ with "npm run build" or open Vite dev server.');
+    return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+  fs.createReadStream(filePath).pipe(res);
+});
+
+const wss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', (request, socket, head) => {
+  const reqPath = (request.url || '/').split('?')[0];
+  if (reqPath === '/' || reqPath === '/ws') {
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request);
+    });
+  } else {
+    socket.destroy();
+  }
+});
+
+/**
+ * @typedef {Object} PlayerRecord
+ * @property {string} id
+ * @property {string} name
+ * @property {any} ws
+ * @property {boolean} ready
+ * @property {number} health
+ * @property {boolean} alive
+ * @property {number} kills
+ * @property {number} deaths
+ * @property {any} camoLoadout
+ * @property {any} state
+ */
+
+/**
+ * @type {Map<string, {
+ *   code: string,
+ *   hostId: string,
+ *   name: string,
+ *   mapId: string,
+ *   mode: string,
+ *   timeOfDay: string,
+ *   maxPlayers: number,
+ *   fillBots: boolean,
+ *   durationSeconds: number,
+ *   started: boolean,
+ *   players: Map<string, PlayerRecord>
+ * }>}
+ */
 const rooms = new Map();
 let clientSeq = 1;
 
@@ -26,7 +111,7 @@ function makeRoomCode() {
 }
 
 function send(ws, payload) {
-  if (ws.readyState === 1) {
+  if (ws && ws.readyState === 1) {
     ws.send(JSON.stringify(payload));
   }
 }
@@ -37,24 +122,67 @@ function broadcast(room, payload, excludeId = null) {
   }
 }
 
-function serializeRoomSummary(r) {
+function defaultCamo() {
+  return {
+    head: 'dry_grass',
+    body: 'dry_grass',
+    hands: 'dry_grass',
+    legs: 'forest_moss',
+    feet: 'forest_dirt'
+  };
+}
+
+function serializeRoom(r) {
   return {
     code: r.code,
+    hostId: r.hostId,
     name: r.name,
     mapId: r.mapId,
     mode: r.mode,
     timeOfDay: r.timeOfDay,
-    playerCount: r.players.size,
     maxPlayers: r.maxPlayers,
-    started: r.started
+    fillBots: r.fillBots,
+    durationSeconds: r.durationSeconds,
+    playerCount: r.players.size,
+    started: r.started,
+    roster: Array.from(r.players.values()).map((p) => ({
+      id: p.id,
+      name: p.name,
+      ready: p.ready,
+      isHost: p.id === r.hostId,
+      camoLoadout: p.camoLoadout,
+      alive: p.alive,
+      kills: p.kills,
+      deaths: p.deaths
+    }))
   };
+}
+
+function pushRoomUpdate(room) {
+  broadcast(room, { type: 'room_updated', room: serializeRoom(room) });
+}
+
+function generateSpawns(room) {
+  const spawns = {};
+  const ids = Array.from(room.players.keys());
+  const n = ids.length;
+  const radius = room.mapId === 'factory_desert' ? 68 : 78;
+  const baseAngle = Math.random() * Math.PI * 2;
+  ids.forEach((id, i) => {
+    const a = baseAngle + (i / Math.max(1, n)) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+    const r = radius * (0.78 + Math.random() * 0.22);
+    const x = Math.round(Math.cos(a) * r * 10) / 10;
+    const z = Math.round(Math.sin(a) * r * 10) / 10;
+    spawns[id] = { x, z, yaw: Math.atan2(-x, -z) };
+  });
+  return spawns;
 }
 
 wss.on('connection', (ws) => {
   const clientId = `p_${clientSeq++}`;
   /** @type {string | null} */
   let currentRoomCode = null;
-  let playerName = `Sniper-${clientId}`;
+  let playerName = `Sniper-${clientSeq - 1}`;
 
   send(ws, { type: 'welcome', id: clientId });
 
@@ -70,22 +198,26 @@ wss.on('connection', (ws) => {
       case 'list_rooms': {
         send(ws, {
           type: 'rooms_list',
-          rooms: Array.from(rooms.values()).map(serializeRoomSummary)
+          rooms: Array.from(rooms.values()).map(serializeRoom)
         });
         break;
       }
 
       case 'create_room': {
+        leaveCurrentRoom();
         const code = makeRoomCode();
-        playerName = String(msg.playerName || playerName).slice(0, 24);
+        playerName = String(msg.playerName || playerName).slice(0, 22);
+        const maxPlayers = Math.min(8, Math.max(2, Number(msg.maxPlayers) || 5));
         const room = {
           code,
           hostId: clientId,
-          name: String(msg.name || `${playerName}'s Hunt`).slice(0, 36),
+          name: String(msg.name || `${playerName}'s 5P Hunt`).slice(0, 36),
           mapId: String(msg.mapId || 'forest_ravine'),
           mode: String(msg.mode || 'battle_royale'),
           timeOfDay: String(msg.timeOfDay || 'day'),
-          maxPlayers: Math.min(16, Math.max(2, Number(msg.maxPlayers) || 8)),
+          maxPlayers,
+          fillBots: msg.fillBots !== undefined ? Boolean(msg.fillBots) : true,
+          durationSeconds: Math.min(900, Math.max(120, Number(msg.durationSeconds) || 270)),
           started: false,
           players: new Map()
         };
@@ -93,15 +225,22 @@ wss.on('connection', (ws) => {
           id: clientId,
           name: playerName,
           ws,
-          state: { x: 0, y: 0, z: 0, yaw: 0, stance: 'stand', alive: true }
+          ready: true,
+          health: 100,
+          alive: true,
+          kills: 0,
+          deaths: 0,
+          camoLoadout: msg.camoLoadout || defaultCamo(),
+          state: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, stance: 'crouch', speed: 0, alive: true, isScoped: false }
         });
         rooms.set(code, room);
         currentRoomCode = code;
-        send(ws, { type: 'room_joined', room: serializeRoomSummary(room), host: true });
+        send(ws, { type: 'room_joined', room: serializeRoom(room), host: true });
         break;
       }
 
       case 'join_room': {
+        leaveCurrentRoom();
         const code = String(msg.code || '').toUpperCase().trim();
         const room = rooms.get(code);
         if (!room) {
@@ -109,19 +248,54 @@ wss.on('connection', (ws) => {
           return;
         }
         if (room.players.size >= room.maxPlayers) {
-          send(ws, { type: 'error', message: 'Room is full.' });
+          send(ws, { type: 'error', message: `Room is full (${room.maxPlayers}/${room.maxPlayers}).` });
           return;
         }
-        playerName = String(msg.playerName || playerName).slice(0, 24);
+        playerName = String(msg.playerName || playerName).slice(0, 22);
         room.players.set(clientId, {
           id: clientId,
           name: playerName,
           ws,
-          state: { x: 0, y: 0, z: 0, yaw: 0, stance: 'stand', alive: true }
+          ready: false,
+          health: 100,
+          alive: true,
+          kills: 0,
+          deaths: 0,
+          camoLoadout: msg.camoLoadout || defaultCamo(),
+          state: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, stance: 'crouch', speed: 0, alive: true, isScoped: false }
         });
         currentRoomCode = code;
-        send(ws, { type: 'room_joined', room: serializeRoomSummary(room), host: room.hostId === clientId });
+        send(ws, { type: 'room_joined', room: serializeRoom(room), host: room.hostId === clientId });
         broadcast(room, { type: 'player_joined', id: clientId, name: playerName }, clientId);
+        pushRoomUpdate(room);
+        break;
+      }
+
+      case 'update_room_settings': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room || room.hostId !== clientId) return;
+        if (typeof msg.mapId === 'string') room.mapId = msg.mapId;
+        if (typeof msg.mode === 'string') room.mode = msg.mode;
+        if (typeof msg.timeOfDay === 'string') room.timeOfDay = msg.timeOfDay;
+        if (typeof msg.fillBots === 'boolean') room.fillBots = msg.fillBots;
+        if (msg.maxPlayers !== undefined) {
+          room.maxPlayers = Math.min(8, Math.max(Math.max(2, room.players.size), Number(msg.maxPlayers) || 5));
+        }
+        if (msg.durationSeconds !== undefined) {
+          room.durationSeconds = Math.min(900, Math.max(120, Number(msg.durationSeconds) || 270));
+        }
+        pushRoomUpdate(room);
+        break;
+      }
+
+      case 'set_ready': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room) return;
+        const p = room.players.get(clientId);
+        if (!p) return;
+        p.ready = Boolean(msg.ready);
+        if (msg.camoLoadout) p.camoLoadout = msg.camoLoadout;
+        pushRoomUpdate(room);
         break;
       }
 
@@ -129,7 +303,19 @@ wss.on('connection', (ws) => {
         const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
         if (!room || room.hostId !== clientId) return;
         room.started = true;
-        broadcast(room, { type: 'match_started', room: serializeRoomSummary(room) });
+        for (const p of room.players.values()) {
+          p.health = 100;
+          p.alive = true;
+          p.kills = 0;
+          p.deaths = 0;
+        }
+        const init = {
+          matchSeed: Math.floor(Math.random() * 1000000),
+          zoneAngle: Math.random() * Math.PI * 2,
+          windDirRad: Math.random() * Math.PI * 2,
+          spawns: generateSpawns(room)
+        };
+        broadcast(room, { type: 'match_started', room: serializeRoom(room), init });
         break;
       }
 
@@ -137,17 +323,97 @@ wss.on('connection', (ws) => {
         const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
         if (!room) return;
         const p = room.players.get(clientId);
-        if (p) {
-          p.state = msg.state;
-          broadcast(room, { type: 'player_state', id: clientId, name: p.name, state: msg.state }, clientId);
-        }
+        if (!p) return;
+        p.state = msg.state;
+        if (msg.state?.camoLoadout) p.camoLoadout = msg.state.camoLoadout;
+        broadcast(
+          room,
+          { type: 'player_state', id: clientId, name: p.name, state: msg.state },
+          clientId
+        );
         break;
       }
 
       case 'shot': {
         const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
         if (!room) return;
-        broadcast(room, { type: 'player_shot', id: clientId, origin: msg.origin, velocity: msg.velocity }, clientId);
+        broadcast(
+          room,
+          {
+            type: 'player_shot',
+            id: clientId,
+            origin: msg.origin,
+            velocity: msg.velocity,
+            rifleId: msg.rifleId || 'm24',
+            suppressed: Boolean(msg.suppressed)
+          },
+          clientId
+        );
+        break;
+      }
+
+      case 'hit': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room) return;
+        const attacker = room.players.get(clientId);
+        const target = room.players.get(String(msg.targetId || ''));
+        if (!attacker || !target || !target.alive) return;
+
+        const dmg = Math.max(1, Math.min(100, Number(msg.damage) || 50));
+        target.health = Math.max(0, target.health - dmg);
+        const distance = Math.round(Number(msg.distance) || 0);
+        const isHeadshot = msg.part === 'head';
+
+        if (target.health <= 0) {
+          target.alive = false;
+          target.deaths++;
+          attacker.kills++;
+          broadcast(room, {
+            type: 'player_eliminated',
+            killerId: attacker.id,
+            killerName: attacker.name,
+            victimId: target.id,
+            victimName: target.name,
+            distance,
+            isHeadshot,
+            rifleId: String(msg.rifleId || 'm24'),
+            room: serializeRoom(room)
+          });
+        } else {
+          send(target.ws, {
+            type: 'player_damaged',
+            attackerId: attacker.id,
+            attackerName: attacker.name,
+            damage: dmg,
+            health: target.health,
+            part: msg.part || 'torso'
+          });
+        }
+        break;
+      }
+
+      case 'respawn': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room) return;
+        const p = room.players.get(clientId);
+        if (!p) return;
+        p.health = 100;
+        p.alive = true;
+        break;
+      }
+
+      case 'chat': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room) return;
+        const text = String(msg.text || '').trim().slice(0, 140);
+        if (!text) return;
+        broadcast(room, {
+          type: 'chat',
+          id: clientId,
+          name: playerName,
+          text,
+          timestamp: Date.now()
+        });
         break;
       }
 
@@ -166,15 +432,19 @@ wss.on('connection', (ws) => {
       return;
     }
     room.players.delete(clientId);
-    broadcast(room, { type: 'player_left', id: clientId });
+    broadcast(room, { type: 'player_left', id: clientId, name: playerName });
     if (room.players.size === 0) {
       rooms.delete(currentRoomCode);
-    } else if (room.hostId === clientId) {
-      const nextHost = room.players.keys().next().value;
-      if (nextHost) {
-        room.hostId = nextHost;
-        send(room.players.get(nextHost).ws, { type: 'host_promoted' });
+    } else {
+      if (room.hostId === clientId) {
+        const nextHost = room.players.keys().next().value;
+        if (nextHost) {
+          room.hostId = nextHost;
+          room.players.get(nextHost).ready = true;
+          send(room.players.get(nextHost).ws, { type: 'host_promoted' });
+        }
       }
+      pushRoomUpdate(room);
     }
     currentRoomCode = null;
   }
@@ -182,4 +452,17 @@ wss.on('connection', (ws) => {
   ws.on('close', leaveCurrentRoom);
 });
 
-console.log(`[Ghillie Wars MP Server] Listening on ws://localhost:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`\n================================================`);
+  console.log(` Ghillie Wars 5-Player Online Server`);
+  console.log(` Local:   http://localhost:${PORT}`);
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        console.log(` LAN/5P:  http://${net.address}:${PORT}`);
+      }
+    }
+  }
+  console.log(`================================================\n`);
+});

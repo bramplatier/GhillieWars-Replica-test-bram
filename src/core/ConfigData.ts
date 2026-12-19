@@ -56,6 +56,7 @@ export const GAME_CONFIG = gameConfigRaw as {
     battleRoyale: {
       prepDuration: number;
       roundDuration: number;
+      maxPlayers: number;
       botCount: number;
       zoneStages: ZoneStageConfig[];
     };

@@ -1,5 +1,6 @@
 import {
   GAME_CONFIG,
+  getCamoPreset,
   MAPS_CONFIG
 } from '../core/ConfigData';
 import type { StorageManager } from '../core/StorageManager';
@@ -9,6 +10,7 @@ import type {
   GraphicsQuality,
   MapId,
   MatchConfig,
+  OnlineMatchInit,
   ReticleStyle,
   TimeOfDay
 } from '../types/game';
@@ -27,10 +29,13 @@ export class MainMenu {
   private selectedMode: GameModeId = 'battle_royale';
   private selectedMap: MapId = 'forest_ravine';
   private selectedTime: TimeOfDay = 'day';
-  private selectedBots = 7;
+  private selectedBots = 4; // Tuned for 5 total snipers (Player + 4 Bots)
   private selectedDiff: 'rookie' | 'hunter' | 'ghost' = 'hunter';
+  private mpMaxPlayers = 5;
+  private mpFillBots = true;
   private rooms: RoomSummary[] = [];
-  private mpStatus = 'Disconnected';
+  private mpStatus = 'Not Connected';
+  private inviteCopied = false;
 
   constructor(
     container: HTMLElement,
@@ -47,21 +52,28 @@ export class MainMenu {
       if (this.activePanel === 'multiplayer') this.render();
     });
     this.mp.on('room_joined', () => {
-      this.mpStatus = `In Room ${this.mp.currentRoom?.code ?? ''}`;
+      this.mpStatus = `Lobby ${this.mp.currentRoom?.code ?? ''}`;
+      if (this.activePanel === 'multiplayer') this.render();
+    });
+    this.mp.on('room_updated', () => {
       if (this.activePanel === 'multiplayer') this.render();
     });
     this.mp.on('match_started', (msg) => {
       const r = msg.room as RoomSummary | undefined;
+      const init = msg.init as OnlineMatchInit | undefined;
       if (r) {
         this.callbacks.onStartMatch({
           mode: r.mode as GameModeId,
           mapId: r.mapId as MapId,
           timeOfDay: r.timeOfDay as TimeOfDay,
-          botCount: 5,
-          durationSeconds: 360,
+          botCount: r.fillBots ? Math.max(0, r.maxPlayers - r.playerCount) : 0,
+          durationSeconds: r.durationSeconds || 270,
           botDifficulty: 'hunter',
           isMultiplayer: true,
-          roomCode: r.code
+          roomCode: r.code,
+          fillBots: r.fillBots,
+          maxPlayers: r.maxPlayers,
+          onlineInit: init
         });
       }
     });
@@ -70,6 +82,25 @@ export class MainMenu {
       if (this.activePanel === 'multiplayer') this.render();
     });
 
+    this.render();
+  }
+
+  async openMultiplayerAndJoin(roomCode?: string): Promise<void> {
+    this.activePanel = 'multiplayer';
+    this.mpStatus = 'Connecting...';
+    this.render();
+    const ok = await this.mp.connectSmart(this.storage.profile.settings.serverUrl);
+    if (!ok) {
+      this.mpStatus = 'Server offline (run host-5p.bat)';
+      this.render();
+      return;
+    }
+    this.mpStatus = 'Connected';
+    if (roomCode) {
+      this.mp.joinRoom(roomCode, this.storage.profile.settings.playerName, this.storage.profile.camoLoadout);
+    } else {
+      this.mp.listRooms();
+    }
     this.render();
   }
 
@@ -87,10 +118,13 @@ export class MainMenu {
           <div class="logo-sub">${GAME_CONFIG.tagline}</div>
           <nav class="menu-nav">
             <button class="menu-btn primary" id="mm-quick">
-              <span>Quick Hunt</span><span class="hint">BR · FOREST</span>
+              <span>Quick Hunt (5P)</span><span class="hint">BR · FOREST</span>
+            </button>
+            <button class="menu-btn" id="mm-mp" style="border-color:rgba(110,196,119,0.55);">
+              <span>5-Player Online Lobby</span><span class="hint">HOST / JOIN</span>
             </button>
             <button class="menu-btn" id="mm-play">
-              <span>Play / Custom Match</span><span class="hint">5 MAPS</span>
+              <span>Custom Match</span><span class="hint">5 MAPS</span>
             </button>
             <button class="menu-btn" id="mm-tutorial">
               <span>Learn the Hunt</span><span class="hint">TUTORIAL</span>
@@ -100,9 +134,6 @@ export class MainMenu {
             </button>
             <button class="menu-btn" id="mm-customize">
               <span>Customize</span><span class="hint">3D STUDIO</span>
-            </button>
-            <button class="menu-btn" id="mm-mp">
-              <span>Multiplayer</span><span class="hint">LAN / WS</span>
             </button>
             <button class="menu-btn" id="mm-career">
               <span>Career & Trinkets</span><span class="hint">LVL ${p.level}</span>
@@ -131,11 +162,11 @@ export class MainMenu {
   private renderRightPanel(): string {
     if (this.activePanel === 'none') {
       return `
-        <div style="text-align:right;text-shadow:0 2px 12px rgba(0,0,0,0.9);max-width:440px;margin-left:auto;">
-          <div class="badge" style="margin-bottom:8px;">REPLICA OF STEAM APP 5211690</div>
-          <p style="font-size:13px;color:rgba(234,231,220,0.88);line-height:1.5;margin:0;">
-            One life per round. Everyone carries the same rifle and camouflage options.
-            Match all five body zones to your terrain, range targets with binoculars, and make every shot count.
+        <div style="text-align:right;text-shadow:0 2px 14px rgba(0,0,0,0.9);max-width:460px;margin-left:auto;">
+          <div class="badge" style="margin-bottom:8px;">5-PLAYER TACTICAL SNIPER HUNT</div>
+          <p style="font-size:13px;color:rgba(234,231,220,0.92);line-height:1.5;margin:0;">
+            Tuned for tight <strong>5-player online hunts</strong> in dense grass, ferns, wildflowers, and layered forest canopies.
+            Blend all five camo zones into your surroundings — hold still and vanish.
           </p>
         </div>
       `;
@@ -145,11 +176,11 @@ export class MainMenu {
       const maps = MAPS_CONFIG.filter((m) => m.id !== 'tutorial' && m.id !== 'shooting_range');
       return `
         <div class="menu-panel">
-          <div class="panel-title"><span>Match Setup</span><button class="pill" data-close>Close</button></div>
+          <div class="panel-title"><span>Custom Match Setup</span><button class="pill" data-close>Close</button></div>
           <div class="pill-row">
             ${(
               [
-                ['battle_royale', 'Battle Royale'],
+                ['battle_royale', 'Battle Royale (5P)'],
                 ['deathmatch', 'Deathmatch'],
                 ['tdm', 'Team DM'],
                 ['ctf', 'Capture Flag']
@@ -181,8 +212,8 @@ export class MainMenu {
             </select>
           </div>
           <div class="form-row">
-            <span>Bot Snipers (${this.selectedBots})</span>
-            <input type="range" id="play-bots" min="1" max="15" value="${this.selectedBots}" />
+            <span>Opposing Bots (${this.selectedBots} → ${this.selectedBots + 1} Total Snipers)</span>
+            <input type="range" id="play-bots" min="1" max="9" value="${this.selectedBots}" />
           </div>
           <div class="form-row">
             <span>AI Skill</span>
@@ -201,40 +232,115 @@ export class MainMenu {
 
     if (this.activePanel === 'multiplayer') {
       const room = this.mp.currentRoom;
+      const maps = MAPS_CONFIG.filter((m) => m.id !== 'tutorial' && m.id !== 'shooting_range');
+
+      if (room) {
+        const myEntry = room.roster.find((p) => p.id === this.mp.clientId);
+        const seats = Array.from({ length: room.maxPlayers }, (_, i) => room.roster[i] ?? null);
+        return `
+          <div class="menu-panel" style="max-width:740px;">
+            <div class="panel-title">
+              <span>ROOM ${room.code} · ${room.playerCount}/${room.maxPlayers} ONLINE</span>
+              <button class="pill" id="mp-leave">Leave</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+              <button class="pill active" id="mp-copy-invite">${this.inviteCopied ? '✓ Invite Link Copied!' : 'Copy Invite Link'}</button>
+              <span class="badge">${room.mapId.replace('_', ' ')}</span>
+              <span class="badge">${room.mode.replace('_', ' ')}</span>
+              <span class="badge">${room.fillBots ? 'BOT FILL ON' : 'HUMANS ONLY'}</span>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;">
+              ${seats
+                .map((seat, idx) => {
+                  if (!seat) {
+                    return `<div class="card" style="opacity:0.45;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;">
+                      <span>SEAT ${idx + 1}/${room.maxPlayers} · <em>${room.fillBots ? 'AI Bot Standby' : 'Open Slot'}</em></span>
+                      <span class="badge">EMPTY</span>
+                    </div>`;
+                  }
+                  const sw = getCamoPreset(seat.camoLoadout.body).swatch;
+                  return `<div class="card ${seat.id === this.mp.clientId ? 'selected' : ''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;">
+                    <div style="display:flex;gap:10px;align-items:center;">
+                      <div class="swatch" style="width:18px;height:18px;background:${sw};"></div>
+                      <strong>${seat.name}</strong>
+                      ${seat.isHost ? '<span class="badge">HOST</span>' : ''}
+                    </div>
+                    <span class="badge" style="color:${seat.ready ? '#6ec477' : '#e09b38'};">${seat.ready ? 'READY' : 'NOT READY'}</span>
+                  </div>`;
+                })
+                .join('')}
+            </div>
+
+            ${
+              this.mp.isHost
+                ? `<div style="border-top:1px solid var(--border-subtle);padding-top:10px;margin-bottom:12px;">
+                    <div class="form-row">
+                      <span>Map</span>
+                      <select id="mp-host-map">
+                        ${maps.map((m) => `<option value="${m.id}" ${room.mapId === m.id ? 'selected' : ''}>${m.name}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="form-row">
+                      <span>Mode</span>
+                      <select id="mp-host-mode">
+                        <option value="battle_royale" ${room.mode === 'battle_royale' ? 'selected' : ''}>Battle Royale (1 Life)</option>
+                        <option value="deathmatch" ${room.mode === 'deathmatch' ? 'selected' : ''}>Deathmatch (UAV)</option>
+                      </select>
+                    </div>
+                    <div class="form-row">
+                      <span>Max Players (${room.maxPlayers})</span>
+                      <input type="range" id="mp-host-max" min="2" max="8" value="${room.maxPlayers}" />
+                    </div>
+                    <div class="form-row">
+                      <span>Fill Empty Seats with AI Bots</span>
+                      <input type="checkbox" id="mp-host-bots" ${room.fillBots ? 'checked' : ''} />
+                    </div>
+                  </div>`
+                : ''
+            }
+
+            <div style="display:flex;gap:10px;">
+              ${
+                this.mp.isHost
+                  ? `<button class="menu-btn primary" id="mp-start"><span>Start ${room.maxPlayers}-Player Match</span><span class="hint">${room.playerCount} HUMAN</span></button>`
+                  : `<button class="menu-btn primary" id="mp-ready">${myEntry?.ready ? 'Cancel Ready' : 'Ready Up'}</button>`
+              }
+            </div>
+          </div>
+        `;
+      }
+
       return `
         <div class="menu-panel">
-          <div class="panel-title"><span>Multiplayer Browser</span><button class="pill" data-close>Close</button></div>
+          <div class="panel-title"><span>5-Player Online Lobby</span><button class="pill" data-close>Close</button></div>
           <div class="form-row">
-            <span>Server: <code>${this.storage.profile.settings.serverUrl}</code></span>
+            <span>Shareable 1-port host via <code>host-5p.bat</code> or <code>npm run host</code></span>
             <span class="badge">${this.mpStatus}</span>
           </div>
-          <div style="display:flex;gap:8px;margin:12px 0;">
-            <button class="pill active" id="mp-connect">${this.mp.connected ? 'Refresh Rooms' : 'Connect Server'}</button>
-            <button class="pill" id="mp-create">Create Room</button>
-            <input type="text" id="mp-code" placeholder="Room Code" style="width:120px;text-transform:uppercase;" />
+          <div class="form-row">
+            <span>Lobby Capacity</span>
+            <select id="mp-cap">
+              ${[2, 3, 4, 5, 6, 8].map((n) => `<option value="${n}" ${this.mpMaxPlayers === n ? 'selected' : ''}>${n} Players${n === 5 ? ' (Recommended)' : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;">
+            <button class="pill active" id="mp-create">Create 5P Room</button>
+            <button class="pill" id="mp-connect">${this.mp.connected ? 'Refresh Rooms' : 'Connect Server'}</button>
+            <input type="text" id="mp-code" placeholder="CODE" maxlength="6" style="width:110px;text-transform:uppercase;" />
             <button class="pill" id="mp-join">Join Code</button>
           </div>
-          ${
-            room
-              ? `<div class="card selected" style="margin-bottom:12px;">
-                  <h4>ROOM ${room.code} — ${room.name}</h4>
-                  <p>${room.mapId} · ${room.mode} · ${room.playerCount}/${room.maxPlayers} players</p>
-                  <div style="margin-top:8px;display:flex;gap:8px;">
-                    ${this.mp.isHost ? `<button class="pill active" id="mp-start">Start Match</button>` : `<span class="badge">Waiting for host...</span>`}
-                    <button class="pill" id="mp-leave">Leave</button>
-                  </div>
-                </div>`
-              : ''
-          }
           <div style="display:flex;flex-direction:column;gap:6px;">
             ${
               this.rooms.length === 0
-                ? `<p style="font-size:12px;color:var(--muted);">No active rooms found. Start the local server with <code>npm run server</code> or <code>play.bat</code> to host LAN/online lobbies, or play any mode immediately vs tactical AI bots!</p>`
+                ? `<p style="font-size:12px;color:var(--muted);line-height:1.45;">
+                    No open lobbies found. Start <code>host-5p.bat</code> (or <code>npm run host</code>) to host a single-port 5-player game and share the invite link with up to 4 friends!
+                  </p>`
                 : this.rooms
                     .map(
                       (r) => `<div class="card" data-join-code="${r.code}">
-                        <h4>${r.name} (${r.code})</h4>
-                        <p>${r.mapId} · ${r.mode} · ${r.playerCount}/${r.maxPlayers}</p>
+                        <h4>${r.name} · <span style="color:var(--khaki)">${r.code}</span></h4>
+                        <p>${r.mapId.replace('_', ' ')} · ${r.mode} · ${r.playerCount}/${r.maxPlayers} players</p>
                       </div>`
                     )
                     .join('')
@@ -272,7 +378,6 @@ export class MainMenu {
       `;
     }
 
-    // Settings panel
     const s = this.storage.profile.settings;
     return `
       <div class="menu-panel">
@@ -282,7 +387,7 @@ export class MainMenu {
           <input type="text" id="set-name" value="${s.playerName}" maxlength="20" />
         </div>
         <div class="form-row">
-          <span>Graphics Quality</span>
+          <span>Graphics Quality (Bloom on Balanced/High)</span>
           <select id="set-gfx">
             ${(['low', 'balanced', 'high'] as GraphicsQuality[])
               .map((q) => `<option value="${q}" ${s.graphicsQuality === q ? 'selected' : ''}>${q.toUpperCase()}</option>`)
@@ -294,8 +399,8 @@ export class MainMenu {
           <input type="checkbox" id="set-shadows" ${s.shadowsEnabled ? 'checked' : ''} />
         </div>
         <div class="form-row">
-          <span>Grass Density (${Math.round(s.grassDensityScale * 100)}%)</span>
-          <input type="range" id="set-grass" min="0.4" max="1.3" step="0.1" value="${s.grassDensityScale}" />
+          <span>Grass & Bush Density (${Math.round(s.grassDensityScale * 100)}%)</span>
+          <input type="range" id="set-grass" min="0.4" max="1.25" step="0.05" value="${s.grassDensityScale}" />
         </div>
         <div class="form-row">
           <span>Reticle Style</span>
@@ -331,8 +436,8 @@ export class MainMenu {
         mode: 'battle_royale',
         mapId: 'forest_ravine',
         timeOfDay: 'day',
-        botCount: 7,
-        durationSeconds: 360,
+        botCount: 4, // 5 total snipers!
+        durationSeconds: 270,
         botDifficulty: 'hunter'
       });
     });
@@ -362,8 +467,12 @@ export class MainMenu {
       this.render();
     });
     this.el.querySelector('#mm-mp')?.addEventListener('click', () => {
-      this.activePanel = this.activePanel === 'multiplayer' ? 'none' : 'multiplayer';
-      this.render();
+      if (this.activePanel === 'multiplayer') {
+        this.activePanel = 'none';
+        this.render();
+      } else {
+        this.openMultiplayerAndJoin();
+      }
     });
     this.el.querySelector('#mm-career')?.addEventListener('click', () => {
       this.activePanel = this.activePanel === 'career' ? 'none' : 'career';
@@ -410,49 +519,86 @@ export class MainMenu {
         mapId: this.selectedMap,
         timeOfDay: this.selectedTime,
         botCount: this.selectedBots,
-        durationSeconds: this.selectedMode === 'battle_royale' ? 360 : 600,
+        durationSeconds: this.selectedMode === 'battle_royale' ? 270 : 480,
         botDifficulty: this.selectedDiff
       });
     });
 
-    // Multiplayer panel
+    // Multiplayer Lobby events
+    this.el.querySelector('#mp-cap')?.addEventListener('change', (e) => {
+      this.mpMaxPlayers = Number((e.target as HTMLSelectElement).value);
+    });
     this.el.querySelector('#mp-connect')?.addEventListener('click', async () => {
       if (!this.mp.connected) {
         this.mpStatus = 'Connecting...';
         this.render();
-        const ok = await this.mp.connect(this.storage.profile.settings.serverUrl);
-        this.mpStatus = ok ? 'Connected' : 'Server offline (npm run server)';
+        const ok = await this.mp.connectSmart(this.storage.profile.settings.serverUrl);
+        this.mpStatus = ok ? 'Connected' : 'Server offline (run host-5p.bat)';
       }
       if (this.mp.connected) this.mp.listRooms();
       this.render();
     });
     this.el.querySelector('#mp-create')?.addEventListener('click', async () => {
       if (!this.mp.connected) {
-        const ok = await this.mp.connect(this.storage.profile.settings.serverUrl);
+        const ok = await this.mp.connectSmart(this.storage.profile.settings.serverUrl);
         if (!ok) {
-          this.mpStatus = 'Server offline';
+          this.mpStatus = 'Server offline (run host-5p.bat)';
           this.render();
           return;
         }
       }
       this.mp.createRoom({
-        name: `${this.storage.profile.settings.playerName}'s Lobby`,
+        name: `${this.storage.profile.settings.playerName}'s ${this.mpMaxPlayers}P Hunt`,
         playerName: this.storage.profile.settings.playerName,
         mapId: this.selectedMap,
         mode: this.selectedMode,
-        timeOfDay: this.selectedTime
+        timeOfDay: this.selectedTime,
+        maxPlayers: this.mpMaxPlayers,
+        fillBots: this.mpFillBots,
+        camoLoadout: this.storage.profile.camoLoadout
       });
     });
     this.el.querySelector('#mp-join')?.addEventListener('click', () => {
       const code = (this.el.querySelector('#mp-code') as HTMLInputElement)?.value ?? '';
-      if (code.trim()) this.mp.joinRoom(code, this.storage.profile.settings.playerName);
+      if (code.trim()) {
+        this.mp.joinRoom(code, this.storage.profile.settings.playerName, this.storage.profile.camoLoadout);
+      }
     });
     this.el.querySelectorAll('[data-join-code]').forEach((card) =>
       card.addEventListener('click', () => {
         const code = card.getAttribute('data-join-code')!;
-        this.mp.joinRoom(code, this.storage.profile.settings.playerName);
+        this.mp.joinRoom(code, this.storage.profile.settings.playerName, this.storage.profile.camoLoadout);
       })
     );
+    this.el.querySelector('#mp-copy-invite')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(this.mp.getInviteUrl());
+        this.inviteCopied = true;
+        this.render();
+        window.setTimeout(() => {
+          this.inviteCopied = false;
+          if (this.activePanel === 'multiplayer') this.render();
+        }, 2200);
+      } catch {
+        this.inviteCopied = false;
+      }
+    });
+    this.el.querySelector('#mp-host-map')?.addEventListener('change', (e) => {
+      this.mp.updateSettings({ mapId: (e.target as HTMLSelectElement).value });
+    });
+    this.el.querySelector('#mp-host-mode')?.addEventListener('change', (e) => {
+      this.mp.updateSettings({ mode: (e.target as HTMLSelectElement).value });
+    });
+    this.el.querySelector('#mp-host-max')?.addEventListener('change', (e) => {
+      this.mp.updateSettings({ maxPlayers: Number((e.target as HTMLInputElement).value) });
+    });
+    this.el.querySelector('#mp-host-bots')?.addEventListener('change', (e) => {
+      this.mp.updateSettings({ fillBots: (e.target as HTMLInputElement).checked });
+    });
+    this.el.querySelector('#mp-ready')?.addEventListener('click', () => {
+      const me = this.mp.currentRoom?.roster.find((p) => p.id === this.mp.clientId);
+      this.mp.setReady(!me?.ready, this.storage.profile.camoLoadout);
+    });
     this.el.querySelector('#mp-start')?.addEventListener('click', () => this.mp.startRoom());
     this.el.querySelector('#mp-leave')?.addEventListener('click', () => {
       this.mp.leaveRoom();

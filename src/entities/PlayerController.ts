@@ -481,9 +481,10 @@ export class PlayerController {
       glareExposure: this.opticMode === 'scope' ? (this.fieldGear.includes('honeycomb_cover') ? 0.35 : 0.85) : 0
     });
 
-    // Update 3D character mesh & animations
+    // Update 3D character mesh, terrain-slope alignment & animations
     this.character.root.position.copy(this.position);
     this.character.root.rotation.y = this.yaw;
+    this.character.alignToSlope(terrain.getNormal(this.position.x, this.position.z), dt);
     const boltProg = this.boltTimer > 0 ? 1 - this.boltTimer / this.boltDuration : 0;
     this.character.updateAnimation(dt, this.stance, this.speed, this.pitch, this.onLadder, boltProg, this.alive);
 

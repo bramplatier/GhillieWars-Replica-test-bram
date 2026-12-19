@@ -37,6 +37,7 @@ export class MapBuilder {
   private waterMesh: THREE.Mesh | null = null;
   private snowParticles: THREE.Points | null = null;
   private waterfallMist: THREE.Points | null = null;
+  private dustMotes: THREE.Points | null = null;
   private birds: THREE.Mesh[] = [];
 
   constructor(
@@ -50,6 +51,7 @@ export class MapBuilder {
     this.buildMapLandmarks();
     this.buildTrinkets(discoveredTrinkets);
     if (map.hasSnowfall) this.buildSnowfall();
+    else this.buildSunlitMotes();
     if (map.id === 'meadows' || map.id === 'forest_ravine' || map.id === 'coast_dunes') {
       this.buildAmbientBirds();
     }
@@ -67,12 +69,17 @@ export class MapBuilder {
     walkableTop = true,
     tint = '#ffffff'
   ): THREE.Mesh {
-    const tex = this.assetLoader.cloneRepeated(texFile, Math.max(1, w / 4), Math.max(1, h / 4));
+    const repX = Math.max(1, w / 4);
+    const repY = Math.max(1, h / 4);
+    const tex = this.assetLoader.cloneRepeated(texFile, repX, repY);
+    const nTex = this.assetLoader.cloneRepeated(texFile.replace(/\.png$/, '_n.png'), repX, repY);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
+      normalMap: nTex,
+      normalScale: new THREE.Vector2(1.25, 1.25),
       color: new THREE.Color(tint),
-      roughness: surface === 'rust' ? 0.85 : 0.92,
-      metalness: surface === 'rust' ? 0.25 : 0.04
+      roughness: surface === 'rust' ? 0.82 : 0.9,
+      metalness: surface === 'rust' ? 0.28 : 0.04
     });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x, yCenter, z);
@@ -103,7 +110,13 @@ export class MapBuilder {
     }
     geo.computeVertexNormals();
     const tex = this.assetLoader.cloneRepeated('terrain_rock.png', 2, 2);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
+    const nTex = this.assetLoader.cloneRepeated('terrain_rock_n.png', 2, 2);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      normalMap: nTex,
+      normalScale: new THREE.Vector2(1.5, 1.5),
+      roughness: 0.92
+    });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y + radius * 0.22 * squashY, z);
     mesh.castShadow = true;
@@ -165,53 +178,48 @@ export class MapBuilder {
   private buildMapLandmarks(): void {
     switch (this.map.id) {
       case 'forest_ravine': {
-        this.flagBases[1].set(-110, this.terrain.getGroundHeight(-110, 60), 60);
-        this.flagBases[2].set(110, this.terrain.getGroundHeight(110, -60), -60);
-        // Jagged slate boulder outcrops (matching Steam Header & Screenshots 0, 3, 5)
+        this.flagBases[1].set(-68, this.terrain.getGroundHeight(-68, 42), 42);
+        this.flagBases[2].set(68, this.terrain.getGroundHeight(68, -42), -42);
         const boulders: [number, number, number][] = [
-          [14, -8, 4.2], [19, -11, 2.8], [9, -13, 2.2],
-          [-24, 24, 3.6], [-40, 12, 3.1], [-72, 22, 5.5], [-74, 12, 4.8],
-          [55, 42, 4.5], [-98, -90, 6.2], [-108, -100, 4.8],
-          [88, 96, 5.0], [-130, 82, 4.4], [140, -110, 5.8], [32, -88, 3.8]
+          [13, -7, 3.8], [18, -10, 2.5], [8, -11, 2.1],
+          [-18, 18, 3.2], [-30, 8, 2.8], [-54, 18, 4.9], [-56, 10, 4.4],
+          [42, 30, 4.2], [-72, -60, 5.4], [-80, -68, 4.2],
+          [58, 66, 4.5], [-86, 58, 4.0], [82, -74, 4.8], [26, -58, 3.6]
         ];
         for (const [bx, bz, br] of boulders) this.addBoulder(bx, bz, br);
 
-        // Wooden watchtower overlooking clearing
-        const wy = this.terrain.getGroundHeight(118, -74);
-        this.addBox(118, wy + 5.5, -74, 6.5, 0.4, 6.5, 'forest_dirt', 'terrain_rust.png', true, '#856b4d');
-        for (const [ox, oz] of [[-2.8, -2.8], [2.8, -2.8], [-2.8, 2.8], [2.8, 2.8]]) {
-          this.addBox(118 + ox, wy + 2.75, -74 + oz, 0.45, 5.5, 0.45, 'forest_dirt', 'terrain_forest.png', false, '#5e4934');
+        const wy = this.terrain.getGroundHeight(68, -52);
+        this.addBox(68, wy + 5.2, -52, 6.2, 0.4, 6.2, 'forest_dirt', 'terrain_rust.png', true, '#947858');
+        for (const [ox, oz] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) {
+          this.addBox(68 + ox, wy + 2.6, -52 + oz, 0.42, 5.2, 0.42, 'forest_dirt', 'terrain_forest.png', false, '#6e553e');
         }
-        this.addLadder(118, -70.4, wy, wy + 5.7, 0, 1);
+        this.addLadder(68, -48.6, wy, wy + 5.4, 0, 1);
 
-        // Animated Waterfall sheet + mist (matching Screenshot 1)
         const wfMat = new THREE.MeshBasicMaterial({
-          color: '#d4e8f0',
+          color: '#dceef5',
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.68,
           side: THREE.DoubleSide
         });
-        const wf = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 16), wfMat);
-        wf.position.set(-64, 5.4, 18);
+        const wf = new THREE.Mesh(new THREE.PlaneGeometry(7.0, 14), wfMat);
+        wf.position.set(-48, 4.6, 14);
         wf.rotation.y = Math.PI / 2;
         this.group.add(wf);
-        this.buildWaterfallMist(-62, -1.5, 18);
+        this.buildWaterfallMist(-46, -1.5, 14);
         break;
       }
       case 'meadows': {
-        this.flagBases[1].set(-95, this.terrain.getGroundHeight(-95, 50), 50);
-        this.flagBases[2].set(95, this.terrain.getGroundHeight(95, -50), -50);
-        // Abandoned barn & stone walls
-        const by = this.terrain.getGroundHeight(46, -38);
-        this.addBox(46, by + 2.8, -44, 14, 5.6, 0.8, 'rust', 'terrain_rust.png', false, '#7d4d3a');
-        this.addBox(39.4, by + 2.8, -38, 0.8, 5.6, 12, 'rust', 'terrain_rust.png', false, '#7d4d3a');
-        this.addBox(52.6, by + 2.8, -38, 0.8, 5.6, 12, 'rust', 'terrain_rust.png', false, '#7d4d3a');
-        this.addBox(46, by + 5.8, -38, 15, 0.5, 13, 'rust', 'terrain_rust.png', true, '#57463e');
-        this.addLadder(46, -31.5, by, by + 6.0, 0, 1);
+        this.flagBases[1].set(-68, this.terrain.getGroundHeight(-68, 38), 38);
+        this.flagBases[2].set(68, this.terrain.getGroundHeight(68, -38), -38);
+        const by = this.terrain.getGroundHeight(38, -32);
+        this.addBox(38, by + 2.8, -38, 14, 5.6, 0.8, 'rust', 'terrain_rust.png', false, '#8d5b44');
+        this.addBox(31.4, by + 2.8, -32, 0.8, 5.6, 12, 'rust', 'terrain_rust.png', false, '#8d5b44');
+        this.addBox(44.6, by + 2.8, -32, 0.8, 5.6, 12, 'rust', 'terrain_rust.png', false, '#8d5b44');
+        this.addBox(38, by + 5.8, -32, 15, 0.5, 13, 'rust', 'terrain_rust.png', true, '#69544a');
+        this.addLadder(38, -25.5, by, by + 6.0, 0, 1);
 
-        // Weathered stone pasture walls across hills
         for (const [wx, wz, ww, wd] of [
-          [-125, 66, 26, 1.0], [-42, 18, 22, 1.0], [18, 56, 1.0, 24], [-72, -62, 28, 1.0]
+          [-76, 48, 22, 1.0], [-32, 14, 18, 1.0], [16, 42, 1.0, 20], [-52, -46, 22, 1.0]
         ]) {
           const wy = this.terrain.getGroundHeight(wx, wz);
           this.addBox(wx, wy + 0.75, wz, ww, 1.5, wd, 'stone', 'terrain_rock.png', true);
@@ -219,92 +227,88 @@ export class MapBuilder {
         break;
       }
       case 'snow_mountains': {
-        this.flagBases[1].set(-85, this.terrain.getGroundHeight(-85, 60), 60);
-        this.flagBases[2].set(85, this.terrain.getGroundHeight(85, -60), -60);
-        // Two low industrial foothills warehouses (faithful to patch 5.0.4!)
-        for (const [wx, wz] of [[-48, 78], [-16, 62]]) {
+        this.flagBases[1].set(-64, this.terrain.getGroundHeight(-64, 42), 42);
+        this.flagBases[2].set(64, this.terrain.getGroundHeight(64, -42), -42);
+        for (const [wx, wz] of [[-38, 54], [-10, 40]]) {
           const wy = this.terrain.getGroundHeight(wx, wz);
-          this.addBox(wx, wy + 2.4, wz - 6, 14, 4.8, 0.6, 'concrete', 'terrain_concrete.png', false);
-          this.addBox(wx - 6.7, wy + 2.4, wz, 0.6, 4.8, 12, 'concrete', 'terrain_concrete.png', false);
-          this.addBox(wx + 6.7, wy + 2.4, wz, 0.6, 4.8, 12, 'concrete', 'terrain_concrete.png', false);
-          this.addBox(wx, wy + 4.9, wz, 14.4, 0.45, 12.6, 'snow', 'terrain_snow.png', true);
-          this.addLadder(wx + 7.2, wz, wy, wy + 5.1, 1, 0);
+          this.addBox(wx, wy + 2.4, wz - 6, 13, 4.8, 0.6, 'concrete', 'terrain_concrete.png', false);
+          this.addBox(wx - 6.2, wy + 2.4, wz, 0.6, 4.8, 12, 'concrete', 'terrain_concrete.png', false);
+          this.addBox(wx + 6.2, wy + 2.4, wz, 0.6, 4.8, 12, 'concrete', 'terrain_concrete.png', false);
+          this.addBox(wx, wy + 4.9, wz, 13.4, 0.45, 12.6, 'snow', 'terrain_snow.png', true);
+          this.addLadder(wx + 6.7, wz, wy, wy + 5.1, 1, 0);
         }
-        // Alpine ridge boulders
         for (const [bx, bz, br] of [
-          [112, -108, 6.5], [88, -82, 4.8], [-92, -60, 5.2], [44, 18, 4.0], [-14, -40, 5.0], [140, 55, 6.0]
+          [72, -68, 5.4], [58, -50, 4.2], [-64, -42, 4.6], [34, 14, 3.8], [-12, -28, 4.4], [86, 38, 5.0]
         ]) {
-          this.addBoulder(bx, bz, br, 0.85);
+          this.addBoulder(bx, bz, br, 0.82);
         }
         break;
       }
       case 'factory_desert': {
-        this.flagBases[1].set(-68, this.terrain.getGroundHeight(-68, 0), 0);
-        this.flagBases[2].set(68, this.terrain.getGroundHeight(68, 0), 0);
-        // Central concrete factory complex with rooftop parapets, sandbags, weeds & ladders (matching Screenshot 2!)
-        const fy = this.terrain.getGroundHeight(14, -18);
-        this.addBox(14, fy + 4.5, -18, 34, 9.0, 26, 'concrete', 'terrain_concrete.png', true);
-        // Rooftop parapet rim
-        this.addBox(14, fy + 9.45, -30.5, 34, 0.9, 0.8, 'concrete', 'terrain_concrete.png', false);
-        this.addBox(14, fy + 9.45, -5.5, 34, 0.9, 0.8, 'concrete', 'terrain_concrete.png', false);
-        this.addBox(-2.6, fy + 9.45, -18, 0.8, 0.9, 24.4, 'concrete', 'terrain_concrete.png', false);
-        this.addBox(30.6, fy + 9.45, -18, 0.8, 0.9, 24.4, 'concrete', 'terrain_concrete.png', false);
-        // Sandbag cover & rooftop overgrown weed patches
-        this.addBox(-2.0, fy + 10.1, -18, 1.4, 0.65, 5.2, 'dry_grass', 'terrain_sand.png', false, '#8d8864');
-        this.addBox(22, fy + 9.6, -24, 3.2, 1.2, 2.2, 'rust', 'terrain_rust.png', false);
-        this.foliage.addRooftopWeedPatch(22, fy + 9.0, -24, 5.2, 42, this.assetLoader);
-        this.foliage.addRooftopWeedPatch(4, fy + 9.0, -12, 4.5, 36, this.assetLoader);
-        this.addLadder(14, -4.6, fy, fy + 9.1, 0, 1);
-        this.addLadder(-3.4, -18, fy, fy + 9.1, -1, 0);
+        this.flagBases[1].set(-54, this.terrain.getGroundHeight(-54, 0), 0);
+        this.flagBases[2].set(54, this.terrain.getGroundHeight(54, 0), 0);
+        const fy = this.terrain.getGroundHeight(12, -16);
+        this.addBox(12, fy + 4.5, -16, 30, 9.0, 24, 'concrete', 'terrain_concrete.png', true);
+        this.addBox(12, fy + 9.45, -27.6, 30, 0.9, 0.8, 'concrete', 'terrain_concrete.png', false);
+        this.addBox(12, fy + 9.45, -4.4, 30, 0.9, 0.8, 'concrete', 'terrain_concrete.png', false);
+        this.addBox(-2.6, fy + 9.45, -16, 0.8, 0.9, 22.4, 'concrete', 'terrain_concrete.png', false);
+        this.addBox(26.6, fy + 9.45, -16, 0.8, 0.9, 22.4, 'concrete', 'terrain_concrete.png', false);
+        this.addBox(-2.0, fy + 10.1, -16, 1.4, 0.65, 5.2, 'dry_grass', 'terrain_sand.png', false, '#9c956d');
+        this.addBox(20, fy + 9.6, -20, 3.2, 1.2, 2.2, 'rust', 'terrain_rust.png', false);
+        this.foliage.addRooftopWeedPatch(20, fy + 9.0, -20, 5.2, 48, this.assetLoader);
+        this.foliage.addRooftopWeedPatch(3, fy + 9.0, -11, 4.5, 42, this.assetLoader);
+        this.addLadder(12, -3.6, fy, fy + 9.1, 0, 1);
+        this.addLadder(-3.4, -16, fy, fy + 9.1, -1, 0);
 
-        // Secondary warehouse building
-        const w2y = this.terrain.getGroundHeight(-42, 32);
-        this.addBox(-42, w2y + 3.4, 32, 24, 6.8, 18, 'concrete', 'terrain_concrete.png', true);
-        this.addLadder(-30, 32, w2y, w2y + 6.9, 1, 0);
-        this.foliage.addRooftopWeedPatch(-46, w2y + 6.8, 30, 4.0, 28, this.assetLoader);
+        const w2y = this.terrain.getGroundHeight(-38, 24);
+        this.addBox(-38, w2y + 3.4, 24, 22, 6.8, 16, 'concrete', 'terrain_concrete.png', true);
+        this.addLadder(-27, 24, w2y, w2y + 6.9, 1, 0);
+        this.foliage.addRooftopWeedPatch(-42, w2y + 6.8, 22, 4.0, 34, this.assetLoader);
 
-        // Rusted fuel silos / tanks
-        for (const [tx, tz] of [[-78, 48], [-78, 34], [52, 42]]) {
+        for (const [tx, tz] of [[-58, 40], [-58, 26], [42, 34]]) {
           const ty = this.terrain.getGroundHeight(tx, tz);
-          const geo = new THREE.CylinderGeometry(4.2, 4.2, 9.5, 16);
+          const geo = new THREE.CylinderGeometry(4.0, 4.0, 9.2, 18);
           const mat = new THREE.MeshStandardMaterial({
             map: this.assetLoader.cloneRepeated('terrain_rust.png', 3, 2),
-            roughness: 0.85,
-            metalness: 0.25
+            normalMap: this.assetLoader.cloneRepeated('terrain_rust_n.png', 3, 2),
+            normalScale: new THREE.Vector2(1.4, 1.4),
+            roughness: 0.84,
+            metalness: 0.28
           });
           const silo = new THREE.Mesh(geo, mat);
-          silo.position.set(tx, ty + 4.75, tz);
+          silo.position.set(tx, ty + 4.6, tz);
           silo.castShadow = true;
           silo.receiveShadow = true;
           this.group.add(silo);
-          this.terrain.cylinderColliders.push({ x: tx, z: tz, radius: 4.3, minY: ty, maxY: ty + 9.6, surface: 'rust' });
+          this.terrain.cylinderColliders.push({ x: tx, z: tz, radius: 4.1, minY: ty, maxY: ty + 9.4, surface: 'rust' });
         }
 
-        // Rusted vehicle husks for ground cover
-        for (const [vx, vz] of [[-12, 42], [42, 28], [96, 62], [-22, -48], [62, -62]]) {
+        for (const [vx, vz] of [[-12, 32], [36, 22], [74, 46], [-18, -38], [48, -48]]) {
           const vy = this.terrain.getGroundHeight(vx, vz);
           this.addBox(vx, vy + 0.9, vz, 4.4, 1.8, 2.1, 'rust', 'terrain_rust.png', true);
         }
 
-        // Distant industrial smokestacks & pylons (matching Screenshot 2 skyline!)
-        const stackMat = new THREE.MeshStandardMaterial({ color: '#5c5854', roughness: 0.9 });
-        for (const [sx, sz, sh] of [[-130, -140, 48], [-115, -155, 38], [135, -125, 42]]) {
+        const stackMat = new THREE.MeshStandardMaterial({
+          map: this.assetLoader.cloneRepeated('terrain_concrete.png', 2, 6),
+          normalMap: this.assetLoader.cloneRepeated('terrain_concrete_n.png', 2, 6),
+          roughness: 0.9
+        });
+        for (const [sx, sz, sh] of [[-86, -86, 44], [-74, -96, 36], [88, -82, 40]]) {
           const sy = this.terrain.getGroundHeight(sx, sz);
-          const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.5, sh, 10), stackMat);
+          const stack = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.4, sh, 12), stackMat);
           stack.position.set(sx, sy + sh / 2, sz);
           this.group.add(stack);
         }
         break;
       }
       case 'coast_dunes': {
-        this.flagBases[1].set(-35, this.terrain.getGroundHeight(-35, 85), 85);
-        this.flagBases[2].set(55, this.terrain.getGroundHeight(55, -85), -85);
-        // Coastal concrete bunkers
-        for (const [bx, bz] of [[-62, 24], [-40, -52], [35, 44]]) {
+        this.flagBases[1].set(-28, this.terrain.getGroundHeight(-28, 62), 62);
+        this.flagBases[2].set(44, this.terrain.getGroundHeight(44, -62), -62);
+        for (const [bx, bz] of [[-46, 22], [-30, -38], [28, 34]]) {
           const by = this.terrain.getGroundHeight(bx, bz);
           this.addBox(bx, by + 1.5, bz, 8, 3.0, 6, 'concrete', 'terrain_concrete.png', true);
         }
-        for (const [bx, bz, br] of [[-80, 65, 3.2], [48, -22, 3.8], [95, 58, 4.2]]) {
+        for (const [bx, bz, br] of [[-52, 50, 3.2], [38, -18, 3.8], [72, 42, 4.2]]) {
           this.addBoulder(bx, bz, br, 0.65);
         }
         break;
@@ -411,6 +415,27 @@ export class MapBuilder {
     }
   }
 
+  private buildSunlitMotes(): void {
+    const count = 280;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 90;
+      positions[i * 3 + 1] = 0.6 + Math.random() * 14;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: this.map.id === 'factory_desert' ? '#e6d8b5' : '#fff6cf',
+      size: this.map.id === 'factory_desert' ? 0.22 : 0.16,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false
+    });
+    this.dustMotes = new THREE.Points(geo, mat);
+    this.group.add(this.dustMotes);
+  }
+
   private buildSnowfall(): void {
     const count = 900;
     const positions = new Float32Array(count * 3);
@@ -492,6 +517,11 @@ export class MapBuilder {
         pos.setXY(i, x, y);
       }
       pos.needsUpdate = true;
+    }
+
+    if (this.dustMotes) {
+      this.dustMotes.position.set(playerPos.x, Math.max(0, playerPos.y - 2), playerPos.z);
+      this.dustMotes.rotation.y += dt * 0.03;
     }
 
     if (this.waterfallMist) {

@@ -1,12 +1,45 @@
+import type {
+  AttachmentId,
+  CamoLoadout,
+  FinishId,
+  OnlineMatchInit,
+  RemotePlayerRosterEntry,
+  RifleId,
+  Stance,
+  Vec3
+} from '../types/game';
+
 export interface RoomSummary {
   code: string;
+  hostId: string;
   name: string;
   mapId: string;
   mode: string;
   timeOfDay: string;
-  playerCount: number;
   maxPlayers: number;
+  fillBots: boolean;
+  durationSeconds: number;
+  playerCount: number;
   started: boolean;
+  roster: RemotePlayerRosterEntry[];
+}
+
+export interface RemotePlayerStatePayload {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  stance: Stance;
+  speed: number;
+  alive: boolean;
+  isScoped: boolean;
+  onLadder?: boolean;
+  camoLoadout?: CamoLoadout;
+  rifleId?: RifleId;
+  attachments?: AttachmentId[];
+  finishId?: FinishId;
+  hasHoneycomb?: boolean;
 }
 
 export class MultiplayerClient {
@@ -16,8 +49,27 @@ export class MultiplayerClient {
   clientId = '';
   currentRoom: RoomSummary | null = null;
   isHost = false;
+  lastInit: OnlineMatchInit | null = null;
+
+  /**
+   * Smart auto-connect: tries same-origin `/ws` first (works seamlessly for Vite proxy,
+   * single-port `npm run host`, LAN IP sharing, and HTTPS tunnels), then falls back to `:3001`.
+   */
+  async connectSmart(preferredUrl?: string): Promise<boolean> {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const candidates = [
+      `${proto}//${location.host}/ws`,
+      preferredUrl || `ws://${location.hostname || 'localhost'}:3001`
+    ];
+    for (const url of candidates) {
+      const ok = await this.connect(url);
+      if (ok) return true;
+    }
+    return false;
+  }
 
   connect(url: string): Promise<boolean> {
+    this.disconnect();
     return new Promise((resolve) => {
       try {
         this.ws = new WebSocket(url);
@@ -25,17 +77,26 @@ export class MultiplayerClient {
         resolve(false);
         return;
       }
-      const timeout = window.setTimeout(() => resolve(false), 1800);
+      let settled = false;
+      const done = (val: boolean) => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timeout);
+          resolve(val);
+        }
+      };
+      const timeout = window.setTimeout(() => {
+        this.ws?.close();
+        done(false);
+      }, 1500);
 
       this.ws.onopen = () => {
-        window.clearTimeout(timeout);
         this.connected = true;
-        resolve(true);
+        done(true);
       };
       this.ws.onerror = () => {
-        window.clearTimeout(timeout);
         this.connected = false;
-        resolve(false);
+        done(false);
       };
       this.ws.onclose = () => {
         this.connected = false;
@@ -46,26 +107,31 @@ export class MultiplayerClient {
         try {
           const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
           if (msg.type === 'welcome') this.clientId = String(msg.id ?? '');
-          if (msg.type === 'room_joined') {
+          if (msg.type === 'room_joined' || msg.type === 'room_updated') {
             this.currentRoom = msg.room as RoomSummary;
-            this.isHost = !!msg.host;
+            this.isHost = this.currentRoom.hostId === this.clientId;
           }
           if (msg.type === 'host_promoted') this.isHost = true;
+          if (msg.type === 'match_started') {
+            this.currentRoom = msg.room as RoomSummary;
+            this.lastInit = (msg.init as OnlineMatchInit) ?? null;
+          }
           this.emit(String(msg.type), msg);
         } catch {
-          // ignore invalid frame
+          // ignore malformed frame
         }
       };
     });
   }
 
-  on(type: string, cb: (msg: Record<string, unknown>) => void): void {
+  on(type: string, cb: (msg: Record<string, unknown>) => void): () => void {
     let set = this.listeners.get(type);
     if (!set) {
       set = new Set();
       this.listeners.set(type, set);
     }
     set.add(cb);
+    return () => set!.delete(cb);
   }
 
   private emit(type: string, msg: Record<string, unknown>): void {
@@ -82,16 +148,67 @@ export class MultiplayerClient {
     this.send({ type: 'list_rooms' });
   }
 
-  createRoom(opts: { name: string; playerName: string; mapId: string; mode: string; timeOfDay: string; maxPlayers?: number }): void {
-    this.send({ type: 'create_room', ...opts });
+  createRoom(opts: {
+    name: string;
+    playerName: string;
+    mapId: string;
+    mode: string;
+    timeOfDay: string;
+    maxPlayers?: number;
+    fillBots?: boolean;
+    camoLoadout?: CamoLoadout;
+  }): void {
+    this.send({ type: 'create_room', maxPlayers: 5, fillBots: true, ...opts });
   }
 
-  joinRoom(code: string, playerName: string): void {
-    this.send({ type: 'join_room', code, playerName });
+  joinRoom(code: string, playerName: string, camoLoadout?: CamoLoadout): void {
+    this.send({ type: 'join_room', code: code.toUpperCase().trim(), playerName, camoLoadout });
+  }
+
+  updateSettings(patch: {
+    mapId?: string;
+    mode?: string;
+    timeOfDay?: string;
+    maxPlayers?: number;
+    fillBots?: boolean;
+    durationSeconds?: number;
+  }): void {
+    this.send({ type: 'update_room_settings', ...patch });
+  }
+
+  setReady(ready: boolean, camoLoadout?: CamoLoadout): void {
+    this.send({ type: 'set_ready', ready, camoLoadout });
   }
 
   startRoom(): void {
     this.send({ type: 'start_room' });
+  }
+
+  sendState(state: RemotePlayerStatePayload): void {
+    this.send({ type: 'state', state });
+  }
+
+  sendShot(origin: Vec3, velocity: Vec3, rifleId: RifleId, suppressed: boolean): void {
+    this.send({ type: 'shot', origin, velocity, rifleId, suppressed });
+  }
+
+  sendHit(targetId: string, damage: number, part: 'head' | 'torso' | 'limb', distance: number, rifleId: RifleId): void {
+    this.send({ type: 'hit', targetId, damage, part, distance, rifleId });
+  }
+
+  sendChat(text: string): void {
+    this.send({ type: 'chat', text });
+  }
+
+  sendRespawn(): void {
+    this.send({ type: 'respawn' });
+  }
+
+  getInviteUrl(): string {
+    if (!this.currentRoom) return location.href;
+    const url = new URL(location.href);
+    url.searchParams.set('room', this.currentRoom.code);
+    return url.toString();
   }
 
   leaveRoom(): void {
@@ -101,8 +218,12 @@ export class MultiplayerClient {
   }
 
   disconnect(): void {
-    this.ws?.close();
-    this.ws = null;
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
     this.connected = false;
+    this.currentRoom = null;
   }
 }

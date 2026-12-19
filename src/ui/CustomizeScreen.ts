@@ -128,8 +128,11 @@ export class CustomizeScreen {
       sand: 'terrain_sand.png',
       concrete: 'terrain_concrete.png'
     };
-    (this.platformMesh.material as THREE.MeshStandardMaterial).map = this.assetLoader.cloneRepeated(texMap[this.backdrop], 2, 2);
-    (this.platformMesh.material as THREE.MeshStandardMaterial).needsUpdate = true;
+    const mat = this.platformMesh.material as THREE.MeshStandardMaterial;
+    mat.map = this.assetLoader.cloneRepeated(texMap[this.backdrop], 2, 2);
+    mat.normalMap = this.assetLoader.cloneRepeated(texMap[this.backdrop].replace(/\.png$/, '_n.png'), 2, 2);
+    mat.normalScale.set(1.2, 1.2);
+    mat.needsUpdate = true;
   }
 
   private render(): void {

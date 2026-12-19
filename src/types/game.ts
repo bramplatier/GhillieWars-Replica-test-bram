@@ -216,6 +216,34 @@ export interface MatchConfig {
   botDifficulty: 'rookie' | 'hunter' | 'ghost';
   isMultiplayer?: boolean;
   roomCode?: string;
+  fillBots?: boolean;
+  maxPlayers?: number;
+  onlineInit?: OnlineMatchInit;
+}
+
+export interface RemotePlayerRosterEntry {
+  id: string;
+  name: string;
+  ready: boolean;
+  isHost: boolean;
+  camoLoadout: CamoLoadout;
+  alive: boolean;
+  kills: number;
+  deaths: number;
+}
+
+export interface OnlineMatchInit {
+  matchSeed: number;
+  zoneAngle: number;
+  windDirRad: number;
+  spawns: Record<string, { x: number; z: number; yaw: number }>;
+}
+
+export interface ChatMessage {
+  id: string;
+  name: string;
+  text: string;
+  timestamp: number;
 }
 
 export interface GameSettings {

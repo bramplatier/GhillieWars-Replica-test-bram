@@ -17,12 +17,12 @@
     "standSpeed": 4.2,
     "sprintSpeed": 6.6,
     "crouchSpeed": 2.4,
-    "proneSpeed": 1.25,
+    "proneSpeed": 1.35,
     "ladderSpeed": 2.6,
     "ladderFastSpeed": 4.6,
     "footstepHearRadius": 36,
-    "shotHearRadius": 260,
-    "suppressedShotHearRadius": 75,
+    "shotHearRadius": 220,
+    "suppressedShotHearRadius": 65,
     "waterWaistDepth": 0.85,
     "waterProneLimit": 0.34,
     "breathDrainRate": 24,
@@ -33,35 +33,35 @@
   "matchDefaults": {
     "battleRoyale": {
       "prepDuration": 15,
-      "roundDuration": 360,
-      "botCount": 7,
+      "roundDuration": 270,
+      "maxPlayers": 5,
+      "botCount": 4,
       "zoneStages": [
-        { "holdSeconds": 45, "shrinkSeconds": 45, "radiusFraction": 0.72, "damagePerSecond": 2 },
-        { "holdSeconds": 35, "shrinkSeconds": 45, "radiusFraction": 0.48, "damagePerSecond": 4 },
-        { "holdSeconds": 30, "shrinkSeconds": 40, "radiusFraction": 0.28, "damagePerSecond": 7 },
-        { "holdSeconds": 25, "shrinkSeconds": 35, "radiusFraction": 0.14, "damagePerSecond": 11 },
-        { "holdSeconds": 20, "shrinkSeconds": 30, "radiusFraction": 0.05, "damagePerSecond": 16 }
+        { "holdSeconds": 35, "shrinkSeconds": 32, "radiusFraction": 0.68, "damagePerSecond": 3 },
+        { "holdSeconds": 28, "shrinkSeconds": 30, "radiusFraction": 0.42, "damagePerSecond": 5 },
+        { "holdSeconds": 24, "shrinkSeconds": 28, "radiusFraction": 0.22, "damagePerSecond": 8 },
+        { "holdSeconds": 18, "shrinkSeconds": 24, "radiusFraction": 0.08, "damagePerSecond": 14 }
       ]
     },
     "deathmatch": {
-      "duration": 600,
-      "scoreLimit": 15,
-      "botCount": 5,
-      "respawnDelay": 3.5,
-      "uavIntervalSeconds": 60,
+      "duration": 420,
+      "scoreLimit": 12,
+      "botCount": 4,
+      "respawnDelay": 3.0,
+      "uavIntervalSeconds": 50,
       "uavDurationSeconds": 5.5
     },
     "tdm": {
-      "duration": 600,
-      "scoreLimit": 20,
-      "teamSize": 4,
-      "respawnDelay": 4.0
+      "duration": 480,
+      "scoreLimit": 15,
+      "teamSize": 3,
+      "respawnDelay": 3.5
     },
     "ctf": {
-      "duration": 600,
+      "duration": 480,
       "scoreLimit": 3,
-      "teamSize": 4,
-      "respawnDelay": 4.0
+      "teamSize": 3,
+      "respawnDelay": 3.5
     }
   },
   "xp": {
@@ -77,7 +77,7 @@
   },
   "achievements": [
     { "id": "first_kill", "name": "First Kill Cartridge", "desc": "Eliminate an opposing sniper.", "xp": 100 },
-    { "id": "last_standing", "name": "Last One Standing Tag", "desc": "Win a Battle Royale round.", "xp": 250 },
+    { "id": "last_standing", "name": "Last One Standing Tag", "desc": "Win a 5-Player Battle Royale round.", "xp": 250 },
     { "id": "shot_500m", "name": "500 m Compass", "desc": "Land an elimination from 500m or farther.", "xp": 300 },
     { "id": "shot_1000m", "name": "1,000 m Feather", "desc": "Land a hit from 1,000m or farther.", "xp": 500 },
     { "id": "ghost_95", "name": "Invisible Man", "desc": "Reach 95% concealment in the field.", "xp": 150 },

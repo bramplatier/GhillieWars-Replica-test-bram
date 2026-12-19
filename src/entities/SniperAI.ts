@@ -257,6 +257,7 @@ export class SniperAI {
 
     this.character.root.position.copy(this.position);
     this.character.root.rotation.y = this.yaw;
+    this.character.alignToSlope(terrain.getNormal(this.position.x, this.position.z), dt);
     this.character.updateAnimation(dt, this.stance, this.speed, 0, false, this.boltTimer > 0 ? 0.5 : 0, true);
     this.character.updateScopeGlare(observerPos, this.isAiming);
     return fireEvent;

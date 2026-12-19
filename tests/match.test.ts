@@ -27,9 +27,18 @@ describe('Game Configuration & Progression Integrity', () => {
     expect(getCareerLevelFromXp(GAME_CONFIG.xp.xpPerLevel * 9)).toBe(10);
   });
 
-  it('configures 5 Battle Royale shrinking zone stages', () => {
-    const stages = GAME_CONFIG.matchDefaults.battleRoyale.zoneStages;
-    expect(stages.length).toBe(5);
-    expect(stages[4].radiusFraction).toBeLessThan(stages[0].radiusFraction);
+  it('configures 4 Battle Royale shrinking zone stages tuned for 5-player rounds', () => {
+    const br = GAME_CONFIG.matchDefaults.battleRoyale;
+    expect(br.maxPlayers).toBe(5);
+    expect(br.botCount).toBe(4);
+    expect(br.zoneStages.length).toBe(4);
+    expect(br.zoneStages[3].radiusFraction).toBeLessThan(br.zoneStages[0].radiusFraction);
+  });
+
+  it('sizes tactical maps to tight 280m arenas for 5-player stealth engagements', () => {
+    const forest = MAPS_CONFIG.find((m) => m.id === 'forest_ravine')!;
+    const range = MAPS_CONFIG.find((m) => m.id === 'shooting_range')!;
+    expect(forest.size).toBe(280);
+    expect(range.size).toBe(1900);
   });
 });

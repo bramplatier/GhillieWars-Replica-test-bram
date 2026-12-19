@@ -8,22 +8,25 @@ import type {
   FinishId,
   HitboxSphere,
   RifleId,
-  Stance
+  Stance,
+  Vec3
 } from '../types/game';
 import { RifleModel } from './RifleModel';
 
 /**
- * Articulated 3D Ghillie Suit Sniper Character with:
+ * Organic, non-blocky 3D Ghillie Suit Sniper Character:
+ *  - Rounded CapsuleGeometry / SphereGeometry anatomy (zero blocky boxes!)
  *  - Independent 5-zone camouflage (head, body, hands, legs, feet)
- *  - Layered radial starburst foliage alpha cards matching Steam Screenshots 0–5
- *  - Surface-print PBR base textures (snow, sand, stone, rust, concrete)
- *  - Boot soles kept visible beneath short ankle foliage (patch 5.0.0)
- *  - Smooth procedural Stand / Crouch / Prone Crawl / Ladder / Elimination poses
- *  - Realistic directional Scope Glare sprite visible ONLY when ADS toward observer
- *  - Accurate world-space Head / Torso / Limb hitboxes
+ *  - ~100 dense billowing radial starburst foliage tuft cards matched to
+ *    exact ground textures & warm backlit lighting so prone snipers genuinely vanish!
+ *  - Surface-print PBR albedo + normal maps for snow/sand/stone/rust/concrete
+ *  - Boot soles kept visible beneath short ankle foliage
+ *  - Natural prone terrain-slope alignment + smooth Stand/Crouch/Prone/Ladder poses
+ *  - Directional Scope Glare sprite visible ONLY when ADS toward observer
  */
 export class GhillieCharacter {
   readonly root = new THREE.Group();
+  readonly slopeGroup = new THREE.Group();
   readonly bodyPivot = new THREE.Group();
   readonly rifle: RifleModel;
 
@@ -59,7 +62,7 @@ export class GhillieCharacter {
   private readonly rightFootTuft = new THREE.Group();
 
   private readonly glareSprite: THREE.Sprite;
-  private stanceBlend = 0; // 0 = stand, 1 = crouch, 2 = prone
+  private stanceBlend = 0;
   private walkCycle = 0;
   private deadTilt = 0;
   private currentStance: Stance = 'stand';
@@ -72,61 +75,68 @@ export class GhillieCharacter {
   };
   private lastBodyCamo: CamoLoadout['body'] = 'dry_grass';
 
-  // Reusable temp vectors
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
   private readonly tmpC = new THREE.Vector3();
 
   constructor(private readonly assetLoader: AssetLoader, loadout: CamoLoadout) {
     this.rifle = new RifleModel(assetLoader);
-    this.root.add(this.bodyPivot);
+    this.root.add(this.slopeGroup);
+    this.slopeGroup.add(this.bodyPivot);
 
-    // Base humanoid anatomy
-    const baseMat = () => new THREE.MeshStandardMaterial({ color: '#6b6f50', roughness: 0.92 });
+    const baseMat = () => new THREE.MeshStandardMaterial({ color: '#8f966a', roughness: 0.92, metalness: 0.0 });
 
-    // Torso
-    const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.25), baseMat());
+    // Organic rounded torso & broad ghillie-draped shoulders
+    const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.34, 6, 12), baseMat());
     torsoMesh.position.y = 0.28;
+    torsoMesh.scale.set(1.18, 1.0, 0.82);
     torsoMesh.castShadow = true;
-    this.torso.add(torsoMesh);
-    this.torso.add(this.zoneTuftGroups.body);
-    this.zoneBaseMeshes.body.push(torsoMesh);
+    const shouldersMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), baseMat());
+    shouldersMesh.position.set(0, 0.44, 0.01);
+    shouldersMesh.scale.set(1.22, 0.56, 0.85);
+    shouldersMesh.castShadow = true;
+    this.torso.add(torsoMesh, shouldersMesh, this.zoneTuftGroups.body);
+    this.zoneBaseMeshes.body.push(torsoMesh, shouldersMesh);
 
-    // Head + ghillie hood
+    // Organic rounded head + draped sniper hood/cape silhouette breaker
     const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), baseMat());
     headMesh.position.y = 0.14;
     headMesh.castShadow = true;
-    const hoodMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.28), baseMat());
-    hoodMesh.position.set(0, 0.12, 0.03);
+    const hoodMesh = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), baseMat());
+    hoodMesh.position.set(0, 0.12, 0.04);
+    hoodMesh.scale.set(1.08, 1.05, 1.18);
     hoodMesh.castShadow = true;
-    this.headGroup.add(headMesh, hoodMesh, this.zoneTuftGroups.head);
+    const veilMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.22, 10), baseMat());
+    veilMesh.position.set(0, 0.0, 0.06);
+    veilMesh.rotation.x = 0.18;
+    veilMesh.castShadow = true;
+    this.headGroup.add(headMesh, hoodMesh, veilMesh, this.zoneTuftGroups.head);
     this.headGroup.position.set(0, 0.58, 0);
-    this.zoneBaseMeshes.head.push(headMesh, hoodMesh);
+    this.zoneBaseMeshes.head.push(headMesh, hoodMesh, veilMesh);
     this.torso.add(this.headGroup);
 
-    // Arms / Hands holding rifle
-    const armGeo = new THREE.BoxGeometry(0.115, 0.54, 0.115);
+    // Rounded arms / forearms
+    const armGeo = new THREE.CapsuleGeometry(0.068, 0.42, 4, 8);
     const lArmMesh = new THREE.Mesh(armGeo, baseMat());
     lArmMesh.position.set(0, -0.22, 0);
     lArmMesh.castShadow = true;
     const rArmMesh = new THREE.Mesh(armGeo, baseMat());
     rArmMesh.position.set(0, -0.22, 0);
     rArmMesh.castShadow = true;
-
     this.leftArm.add(lArmMesh, this.leftHandTuft);
     this.rightArm.add(rArmMesh, this.rightHandTuft);
-    this.leftArm.position.set(-0.27, 0.48, 0);
-    this.rightArm.position.set(0.27, 0.48, 0);
+    this.leftArm.position.set(-0.27, 0.46, 0);
+    this.rightArm.position.set(0.27, 0.46, 0);
     this.zoneBaseMeshes.hands.push(lArmMesh, rArmMesh);
     this.torso.add(this.leftArm, this.rightArm);
 
-    // Rifle mount attached to torso right shoulder
-    this.rifleMount.position.set(0.19, 0.42, -0.18);
+    // Rifle mount
+    this.rifleMount.position.set(0.18, 0.41, -0.18);
     this.rifleMount.add(this.rifle.group);
     this.torso.add(this.rifleMount);
 
-    // Legs
-    const legGeo = new THREE.BoxGeometry(0.145, 0.72, 0.155);
+    // Tapered rounded legs
+    const legGeo = new THREE.CapsuleGeometry(0.088, 0.56, 5, 10);
     const lLegMesh = new THREE.Mesh(legGeo, baseMat());
     lLegMesh.position.y = -0.36;
     lLegMesh.castShadow = true;
@@ -139,17 +149,20 @@ export class GhillieCharacter {
     this.rightLeg.position.set(0.125, 0.86, 0);
     this.zoneBaseMeshes.legs.push(lLegMesh, rLegMesh);
 
-    // Feet with visible dark boot soles (patch 5.0.0!)
-    const bootGeo = new THREE.BoxGeometry(0.13, 0.11, 0.25);
-    const soleMat = new THREE.MeshStandardMaterial({ color: '#1b1c1b', roughness: 0.96 });
+    // Rounded tactical boots with dark rubber soles kept visible
+    const bootGeo = new THREE.CapsuleGeometry(0.068, 0.14, 4, 8);
+    bootGeo.rotateX(Math.PI / 2);
+    const soleMat = new THREE.MeshStandardMaterial({ color: '#1b1d1b', roughness: 0.96 });
     const lBoot = new THREE.Mesh(bootGeo, baseMat());
     lBoot.position.set(0, -0.78, -0.05);
-    const lSole = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.032, 0.26), soleMat);
-    lSole.position.set(0, -0.84, -0.05);
+    const lSole = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 10), soleMat);
+    lSole.scale.set(0.95, 1, 1.8);
+    lSole.position.set(0, -0.835, -0.05);
     const rBoot = new THREE.Mesh(bootGeo, baseMat());
     rBoot.position.set(0, -0.78, -0.05);
-    const rSole = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.032, 0.26), soleMat);
-    rSole.position.set(0, -0.84, -0.05);
+    const rSole = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 10), soleMat);
+    rSole.scale.set(0.95, 1, 1.8);
+    rSole.position.set(0, -0.835, -0.05);
     this.leftFoot.add(lBoot, lSole);
     this.rightFoot.add(rBoot, rSole);
     this.leftLeg.add(this.leftFoot, this.leftFootTuft);
@@ -159,18 +172,18 @@ export class GhillieCharacter {
     this.torso.position.set(0, 0.86, 0);
     this.bodyPivot.add(this.torso, this.leftLeg, this.rightLeg);
 
-    // Scope glare billboard sprite (only visible when enemy aims toward player!)
+    // Scope glare sprite (only visible when aiming toward observer!)
     const glareTex = createGlareTexture();
     const glareMat = new THREE.SpriteMaterial({
       map: glareTex,
-      color: '#fff6d6',
+      color: '#fff8dc',
       transparent: true,
       opacity: 0.0,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
     this.glareSprite = new THREE.Sprite(glareMat);
-    this.glareSprite.scale.set(0.62, 0.62, 1);
+    this.glareSprite.scale.set(0.68, 0.68, 1);
     this.glareSprite.visible = false;
     this.rifle.scopeGlareAnchor.add(this.glareSprite);
 
@@ -199,10 +212,7 @@ export class GhillieCharacter {
   applyCamoLoadout(loadout: CamoLoadout): void {
     this.lastBodyCamo = loadout.body;
     const zones: CamoZone[] = ['head', 'body', 'hands', 'legs', 'feet'];
-    for (const z of zones) {
-      this.applyZoneCamo(z, loadout[z]);
-    }
-    // Keep rifle foliage wrap matched to body camouflage!
+    for (const z of zones) this.applyZoneCamo(z, loadout[z]);
     const preset = getCamoPreset(loadout.body);
     this.rifle.build(
       this.lastRifleArgs.rifleId,
@@ -217,24 +227,31 @@ export class GhillieCharacter {
   private applyZoneCamo(zone: CamoZone, presetId: CamoLoadout[CamoZone]): void {
     const preset = getCamoPreset(presetId);
     const surfTex = this.assetLoader.cloneRepeated(preset.surfaceTexture, 1.5, 1.5);
+    const nTex = this.assetLoader.cloneRepeated(preset.surfaceTexture.replace(/\.png$/, '_n.png'), 1.5, 1.5);
     const tuftTex = this.assetLoader.getTexture(preset.tuftTexture);
 
-    // Update base mesh with authentic surface-print texture + muted tint
     for (const mesh of this.zoneBaseMeshes[zone]) {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       mat.map = surfTex;
-      mat.color.set(preset.primaryColor);
+      mat.normalMap = nTex;
+      mat.normalScale.set(1.1, 1.1);
+      mat.color.set(preset.primaryColor).lerp(new THREE.Color('#ffffff'), 0.14);
+      mat.emissive.set(preset.primaryColor);
+      mat.emissiveIntensity = 0.08;
       mat.roughness = 0.94;
       mat.needsUpdate = true;
     }
 
-    // Rebuild lush radial starburst foliage cards for this zone
+    // Use the exact same warm sunlit emissive scatter as ground grass/bushes so sniper melts in!
+    const tuftTint = new THREE.Color(preset.style === 'ghillie' ? '#f2f0e6' : preset.accentColor);
     const tuftMat = new THREE.MeshStandardMaterial({
       map: tuftTex,
-      color: new THREE.Color(preset.style === 'ghillie' ? '#ffffff' : preset.accentColor),
-      alphaTest: 0.3,
+      color: tuftTint,
+      alphaTest: 0.28,
       side: THREE.DoubleSide,
-      roughness: 0.92
+      roughness: 0.9,
+      emissive: new THREE.Color(preset.primaryColor),
+      emissiveIntensity: 0.16
     });
 
     const clearGroup = (g: THREE.Group) => {
@@ -252,50 +269,64 @@ export class GhillieCharacter {
       seedOffset: number
     ) => {
       for (let i = 0; i < count; i++) {
-        const a = (i / count) * Math.PI * 2 + seedOffset * 1.3;
+        const a = (i / count) * Math.PI * 2 + seedOffset * 1.37;
         const elev = ((i * 7 + seedOffset) % 5) / 5 - 0.5;
         const px = Math.cos(a) * rx;
         const pz = Math.sin(a) * rz;
         const py = cy + elev * ry;
         const card = new THREE.Mesh(
-          new THREE.PlaneGeometry(cardSize, cardSize * 0.95),
+          new THREE.PlaneGeometry(cardSize, cardSize * 0.96),
           tuftMat
         );
         card.position.set(px, py, pz);
         card.rotation.set(
-          -0.45 + (i % 3) * 0.35,
+          -0.65 + (i % 4) * 0.38,
           a + Math.PI * 0.5,
-          ((i % 2 === 0 ? 1 : -1) * 0.25)
+          ((i % 2 === 0 ? 1 : -1) * 0.35)
         );
         parent.add(card);
       }
     };
 
+    const isGhillie = preset.style === 'ghillie';
     if (zone === 'head') {
       clearGroup(this.zoneTuftGroups.head);
-      const sz = preset.style === 'ghillie' ? 0.44 : 0.28;
-      addStarbursts(this.zoneTuftGroups.head, preset.style === 'ghillie' ? 14 : 6, 0.16, 0.24, 0.16, 0.18, sz, 1);
+      addStarbursts(this.zoneTuftGroups.head, isGhillie ? 22 : 10, 0.19, 0.28, 0.19, 0.16, isGhillie ? 0.58 : 0.38, 1);
     } else if (zone === 'body') {
       clearGroup(this.zoneTuftGroups.body);
-      const sz = preset.style === 'ghillie' ? 0.54 : 0.34;
-      addStarbursts(this.zoneTuftGroups.body, preset.style === 'ghillie' ? 24 : 10, 0.24, 0.46, 0.16, 0.34, sz, 3);
+      addStarbursts(this.zoneTuftGroups.body, isGhillie ? 38 : 16, 0.28, 0.52, 0.21, 0.34, isGhillie ? 0.72 : 0.46, 3);
     } else if (zone === 'hands') {
       clearGroup(this.leftHandTuft);
       clearGroup(this.rightHandTuft);
-      addStarbursts(this.leftHandTuft, 4, 0.08, 0.28, 0.08, -0.18, 0.3, 5);
-      addStarbursts(this.rightHandTuft, 4, 0.08, 0.28, 0.08, -0.18, 0.3, 7);
+      addStarbursts(this.leftHandTuft, isGhillie ? 8 : 4, 0.08, 0.34, 0.08, -0.2, isGhillie ? 0.44 : 0.32, 5);
+      addStarbursts(this.rightHandTuft, isGhillie ? 8 : 4, 0.08, 0.34, 0.08, -0.2, isGhillie ? 0.44 : 0.32, 7);
     } else if (zone === 'legs') {
       clearGroup(this.leftLegTuft);
       clearGroup(this.rightLegTuft);
-      addStarbursts(this.leftLegTuft, 6, 0.09, 0.42, 0.09, -0.28, 0.36, 9);
-      addStarbursts(this.rightLegTuft, 6, 0.09, 0.42, 0.09, -0.28, 0.36, 11);
+      addStarbursts(this.leftLegTuft, isGhillie ? 12 : 6, 0.1, 0.46, 0.1, -0.32, isGhillie ? 0.52 : 0.38, 9);
+      addStarbursts(this.rightLegTuft, isGhillie ? 12 : 6, 0.1, 0.46, 0.1, -0.32, isGhillie ? 0.52 : 0.38, 11);
     } else if (zone === 'feet') {
       clearGroup(this.leftFootTuft);
       clearGroup(this.rightFootTuft);
       // Short ankle foliage keeping dark boot soles clearly visible
-      addStarbursts(this.leftFootTuft, 4, 0.08, 0.08, 0.1, -0.66, 0.24, 13);
-      addStarbursts(this.rightFootTuft, 4, 0.08, 0.08, 0.1, -0.66, 0.24, 17);
+      addStarbursts(this.leftFootTuft, 6, 0.09, 0.1, 0.11, -0.66, 0.32, 13);
+      addStarbursts(this.rightFootTuft, 6, 0.09, 0.1, 0.11, -0.66, 0.32, 17);
     }
+  }
+
+  /**
+   * Aligns the prone sniper softly to the terrain slope so they hug hillsides naturally!
+   */
+  alignToSlope(normal: Vec3, dt: number): void {
+    const yaw = this.root.rotation.y;
+    const localUp = new THREE.Vector3(normal.x, normal.y, normal.z).normalize();
+    const invYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw);
+    localUp.applyQuaternion(invYaw);
+
+    const targetTiltX = this.currentStance === 'prone' ? THREE.MathUtils.clamp(localUp.z * 0.85, -0.45, 0.45) : 0;
+    const targetTiltZ = this.currentStance === 'prone' ? THREE.MathUtils.clamp(-localUp.x * 0.85, -0.45, 0.45) : 0;
+    this.slopeGroup.rotation.x = THREE.MathUtils.lerp(this.slopeGroup.rotation.x, targetTiltX, Math.min(1, dt * 8));
+    this.slopeGroup.rotation.z = THREE.MathUtils.lerp(this.slopeGroup.rotation.z, targetTiltZ, Math.min(1, dt * 8));
   }
 
   updateAnimation(
@@ -323,29 +354,24 @@ export class GhillieCharacter {
       this.deadTilt = 0;
     }
 
-    // Walk / crawl phase
     if (moveSpeed > 0.2) {
       const rate = stance === 'prone' ? 4.2 : stance === 'crouch' ? 6.5 : 8.8;
       this.walkCycle += dt * rate * Math.min(1.5, moveSpeed / 2.2);
     }
     const swing = Math.min(1, moveSpeed / 2.0) * Math.sin(this.walkCycle);
 
-    // Interpolate pose between Stand (0), Crouch (1), and Prone (2)
     const crouchT = Math.min(1, this.stanceBlend);
     const proneT = Math.max(0, this.stanceBlend - 1);
 
-    // Body pitch & height (keep prone sniper cleanly ON TOP of ground/snow/rooftop!)
+    // Rests cleanly on top of ground/snow/rooftop (crouchT=1 & proneT=1 => -0.34 + 0.56 = +0.22m!)
     this.bodyPivot.rotation.x = proneT * (-Math.PI * 0.48);
     this.bodyPivot.position.y = -crouchT * 0.34 + proneT * 0.56;
-    // Wait: when crouched (1) AND prone (2), crouchT=1 and proneT=1, so -0.34 + 0.56 = +0.22m!
     this.bodyPivot.position.z = proneT * 0.56;
 
-    // Head looks forward in prone so sniper isn't staring at dirt
     this.headGroup.rotation.x = proneT * (Math.PI * 0.42) + THREE.MathUtils.clamp(pitchRad * 0.5, -0.5, 0.5);
 
-    // Arms aim rifle forward (or stowed on back while climbing ladders!)
     if (onLadder) {
-      this.rifleMount.position.set(0, 0.34, 0.2);
+      this.rifleMount.position.set(0, 0.34, 0.22);
       this.rifleMount.rotation.set(Math.PI * 0.48, 0.3, 0);
       this.leftArm.rotation.x = -2.2 + swing * 0.5;
       this.rightArm.rotation.x = -2.2 - swing * 0.5;
@@ -358,7 +384,6 @@ export class GhillieCharacter {
       this.rightArm.rotation.z = -0.15;
     }
 
-    // Leg strides
     const legAmp = onLadder ? 0.55 : proneT > 0.5 ? 0.16 : 0.48;
     this.leftLeg.rotation.x = swing * legAmp - crouchT * 0.45 + proneT * 0.42;
     this.rightLeg.rotation.x = -swing * legAmp - crouchT * 0.32 + proneT * 0.42;
@@ -366,10 +391,6 @@ export class GhillieCharacter {
     this.rightLeg.position.y = 0.86;
   }
 
-  /**
-   * Shows realistic subtle directional scope glare ONLY when this sniper is ADS
-   * and facing toward the observer camera (narrowed by Honeycomb Scope Cover!).
-   */
   updateScopeGlare(observerPos: THREE.Vector3, isAiming: boolean): number {
     if (!isAiming || !this.isAlive) {
       this.glareSprite.visible = false;
@@ -384,10 +405,9 @@ export class GhillieCharacter {
     if (align > minAlign) {
       const intensity = Math.min(1, (align - minAlign) / (1 - minAlign));
       this.glareSprite.visible = true;
-      (this.glareSprite.material as THREE.SpriteMaterial).opacity = intensity * 0.78;
-      // Slight scale boost at long range so eagle-eyed snipers can spot glints
+      (this.glareSprite.material as THREE.SpriteMaterial).opacity = intensity * 0.85;
       const dist = observerPos.distanceTo(this.tmpA);
-      const scale = Math.max(0.45, Math.min(2.6, 0.4 + dist * 0.0065));
+      const scale = Math.max(0.45, Math.min(2.6, 0.4 + dist * 0.007));
       this.glareSprite.scale.set(scale, scale, 1);
       return intensity;
     }
@@ -442,14 +462,13 @@ function createGlareTexture(): THREE.CanvasTexture {
   c.height = 128;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(255, 255, 240, 1)');
-  grad.addColorStop(0.2, 'rgba(255, 240, 195, 0.85)');
-  grad.addColorStop(0.5, 'rgba(255, 228, 160, 0.22)');
-  grad.addColorStop(1, 'rgba(255, 220, 140, 0)');
+  grad.addColorStop(0, 'rgba(255, 255, 244, 1)');
+  grad.addColorStop(0.2, 'rgba(255, 242, 200, 0.88)');
+  grad.addColorStop(0.5, 'rgba(255, 232, 168, 0.28)');
+  grad.addColorStop(1, 'rgba(255, 224, 148, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
-  // Subtle star rays
-  ctx.strokeStyle = 'rgba(255,250,225,0.65)';
+  ctx.strokeStyle = 'rgba(255,252,232,0.75)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(8, 64); ctx.lineTo(120, 64);

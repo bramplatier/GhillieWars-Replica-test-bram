@@ -72,56 +72,51 @@ function fbm(x: number, z: number, seed: number, octaves = 4): number {
 export function sampleRawTerrainHeight(mapId: MapId, x: number, z: number): number {
   switch (mapId) {
     case 'forest_ravine': {
-      const hills = (fbm(x * 0.0085, z * 0.0085, 11, 4) - 0.5) * 18;
-      const micro = (fbm(x * 0.032, z * 0.032, 37, 3) - 0.5) * 2.4;
-      // River channel slicing near x = -55 + sin(z*0.015)*22
-      const riverCenter = -55 + Math.sin(z * 0.014) * 24;
+      const hills = (fbm(x * 0.011, z * 0.011, 11, 4) - 0.5) * 14;
+      const micro = (fbm(x * 0.038, z * 0.038, 37, 3) - 0.5) * 1.9;
+      // River channel slicing near x = -42 + sin(z*0.022)*18
+      const riverCenter = -42 + Math.sin(z * 0.022) * 18;
       const riverDist = Math.abs(x - riverCenter);
-      const riverCarve = riverDist < 24 ? -Math.pow(1 - riverDist / 24, 1.8) * 6.8 : 0;
-      // Waterfall high cliff bluff on west side near z = 18
+      const riverCarve = riverDist < 17 ? -Math.pow(1 - riverDist / 17, 1.7) * 5.8 : 0;
+      // Waterfall high cliff bluff on west side near z = 14
       const cliffMask =
-        x < -66 && z > -28 && z < 66
-          ? Math.min(1, (-66 - x) / 18) * (1 - Math.abs(z - 18) / 48)
+        x < -50 && z > -24 && z < 52
+          ? Math.min(1, (-50 - x) / 14) * (1 - Math.abs(z - 14) / 38)
           : 0;
-      const ridge = Math.max(0, Math.hypot(x, z) - 210) * 0.14;
-      return hills + micro + riverCarve + Math.max(0, cliffMask) * 14 + ridge;
+      const ridge = Math.max(0, Math.hypot(x, z) - 108) * 0.22;
+      return hills + micro + riverCarve + Math.max(0, cliffMask) * 12 + ridge;
     }
     case 'meadows': {
-      const rolling = (fbm(x * 0.006, z * 0.006, 22, 4) - 0.5) * 15;
-      const detail = (fbm(x * 0.025, z * 0.025, 63, 2) - 0.5) * 1.4;
-      const rim = Math.max(0, Math.hypot(x, z) - 220) * 0.12;
+      const rolling = (fbm(x * 0.0085, z * 0.0085, 22, 4) - 0.5) * 12;
+      const detail = (fbm(x * 0.03, z * 0.03, 63, 2) - 0.5) * 1.2;
+      const rim = Math.max(0, Math.hypot(x, z) - 110) * 0.18;
       return rolling + detail + rim;
     }
     case 'snow_mountains': {
-      const macro = (fbm(x * 0.007, z * 0.007, 44, 5) - 0.42) * 34;
-      const ridges = Math.abs(fbm(x * 0.013, z * 0.013, 89, 3) - 0.5) * -14 + 7;
-      // Flatter foothills valley around center-south for warehouses
-      const valley = Math.max(0, 1 - Math.hypot(x + 28, z - 68) / 55);
+      const macro = (fbm(x * 0.01, z * 0.01, 44, 5) - 0.42) * 26;
+      const ridges = Math.abs(fbm(x * 0.016, z * 0.016, 89, 3) - 0.5) * -10 + 5;
+      const valley = Math.max(0, 1 - Math.hypot(x + 22, z - 44) / 42);
       return (macro + ridges) * (1 - valley * 0.72);
     }
     case 'factory_desert': {
-      // Mostly flat industrial yard surrounded by rolling desert sand dunes
       const dist = Math.hypot(x, z);
-      const flatBlend = Math.min(1, Math.max(0, (dist - 105) / 85));
-      const dunes = (fbm(x * 0.01, z * 0.01, 55, 3) - 0.45) * 16;
-      const slight = (fbm(x * 0.03, z * 0.03, 99, 2) - 0.5) * 0.65;
+      const flatBlend = Math.min(1, Math.max(0, (dist - 70) / 55));
+      const dunes = (fbm(x * 0.014, z * 0.014, 55, 3) - 0.45) * 14;
+      const slight = (fbm(x * 0.034, z * 0.034, 99, 2) - 0.5) * 0.55;
       return slight + dunes * flatBlend;
     }
     case 'coast_dunes': {
-      // Ocean slopes downward toward negative X
-      const coastLine = -95 + Math.sin(z * 0.016) * 28;
+      const coastLine = -62 + Math.sin(z * 0.024) * 20;
       const inland = x - coastLine;
-      if (inland < 0) {
-        return Math.max(-6, inland * 0.12);
-      }
-      const duneWave = Math.sin(x * 0.045 + fbm(x * 0.012, z * 0.012, 77, 2) * 4.5) * 3.4;
-      const macro = (fbm(x * 0.007, z * 0.007, 71, 4) - 0.35) * 14;
-      const slope = Math.min(1, inland / 45);
-      return (Math.max(0, macro + 4) + duneWave) * slope;
+      if (inland < 0) return Math.max(-5, inland * 0.14);
+      const duneWave = Math.sin(x * 0.055 + fbm(x * 0.016, z * 0.016, 77, 2) * 4.0) * 2.8;
+      const macro = (fbm(x * 0.01, z * 0.01, 71, 4) - 0.35) * 10;
+      const slope = Math.min(1, inland / 32);
+      return (Math.max(0, macro + 3.5) + duneWave) * slope;
     }
     case 'tutorial': {
-      const hills = (fbm(x * 0.009, z * 0.009, 108, 3) - 0.5) * 7.5;
-      const flatCenter = Math.max(0, 1 - Math.hypot(x, z) / 65);
+      const hills = (fbm(x * 0.012, z * 0.012, 108, 3) - 0.5) * 6.0;
+      const flatCenter = Math.max(0, 1 - Math.hypot(x, z) / 48);
       return hills * (1 - flatCenter * 0.65);
     }
     case 'shooting_range': {
@@ -164,7 +159,7 @@ export function sampleRawSurfaceType(
       if (height < -1.5 && patch < 0.35) return 'stone';
       return 'snow';
     case 'factory_desert':
-      if (Math.hypot(x, z) < 92) return patch > 0.65 ? 'rust' : 'concrete';
+      if (Math.hypot(x, z) < 64) return patch > 0.66 ? 'rust' : 'concrete';
       return patch > 0.62 ? 'dry_grass' : 'sand';
     case 'coast_dunes':
       if (height < 2.2) return 'sand';
@@ -392,8 +387,8 @@ export class TerrainSystem {
     const isRange = this.map.id === 'shooting_range';
     const width = isRange ? 360 : this.map.size;
     const depth = isRange ? 1850 : this.map.size;
-    const segW = isRange ? 90 : 128;
-    const segD = isRange ? 160 : 128;
+    const segW = isRange ? 96 : 192;
+    const segD = isRange ? 176 : 192;
 
     const geo = new THREE.PlaneGeometry(width, depth, segW, segD);
     geo.rotateX(-Math.PI / 2);
@@ -421,8 +416,7 @@ export class TerrainSystem {
       const slope = 1 - norm.getY(i);
       const surface = sampleRawSurfaceType(this.map.id, x, z, y, slope, this.map.waterLevel);
       col.set(surfaceTintHex(surface));
-      // Subtle ambient occlusion darkening in low valleys
-      const vary = 0.9 + noise2(x * 0.08, z * 0.08, 777) * 0.18;
+      const vary = 0.92 + noise2(x * 0.08, z * 0.08, 777) * 0.16;
       col.multiplyScalar(vary);
       colors[i * 3] = col.r;
       colors[i * 3 + 1] = col.g;
@@ -442,11 +436,16 @@ export class TerrainSystem {
               ? 'terrain_sand.png'
               : 'terrain_forest.png';
 
-    const tex = assetLoader.cloneRepeated(texFile, isRange ? 18 : 34, isRange ? 92 : 34);
+    const repX = isRange ? 20 : 28;
+    const repY = isRange ? 100 : 28;
+    const tex = assetLoader.cloneRepeated(texFile, repX, repY);
+    const nTex = assetLoader.cloneRepeated(texFile.replace(/\.png$/, '_n.png'), repX, repY);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
+      normalMap: nTex,
+      normalScale: new THREE.Vector2(1.15, 1.15),
       vertexColors: true,
-      roughness: this.map.id === 'snow_mountains' ? 0.78 : 0.94,
+      roughness: this.map.id === 'snow_mountains' ? 0.78 : 0.93,
       metalness: 0.02
     });
 
@@ -506,25 +505,25 @@ export class TerrainSystem {
 function surfaceTintHex(surface: SurfaceType): string {
   switch (surface) {
     case 'meadow_grass':
-      return '#8da36a';
+      return '#a8c27e';
     case 'dry_grass':
-      return '#b8ab7c';
+      return '#d8cb9a';
     case 'forest_moss':
-      return '#6d835b';
+      return '#8fa874';
     case 'forest_dirt':
-      return '#8c765a';
+      return '#b09a78';
     case 'stone':
-      return '#7e8385';
+      return '#9ea4a6';
     case 'snow':
-      return '#e6edf4';
+      return '#eef3f8';
     case 'sand':
-      return '#cfbc94';
+      return '#e0cea6';
     case 'concrete':
-      return '#9c9a92';
+      return '#b5b2a8';
     case 'rust':
-      return '#8d5b42';
+      return '#a87254';
     case 'water':
-      return '#3c677d';
+      return '#487990';
   }
 }
 

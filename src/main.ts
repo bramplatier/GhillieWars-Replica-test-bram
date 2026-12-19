@@ -116,6 +116,12 @@ class GhillieWarsApp {
 
     this.lastTime = performance.now();
     requestAnimationFrame(this.loop);
+
+    // Auto-join 5-player room when opened via ?room=XXXXXX invite link!
+    const roomParam = new URLSearchParams(location.search).get('room');
+    if (roomParam && roomParam.trim().length >= 4) {
+      this.mainMenu.openMultiplayerAndJoin(roomParam.trim().toUpperCase());
+    }
   }
 
   /**
@@ -126,11 +132,11 @@ class GhillieWarsApp {
     this.engine.applyAtmosphere(forestCfg, 'day', false);
 
     const terrain = new TerrainSystem(forestCfg, this.assetLoader);
-    const foliage = new FoliageSystem(terrain, forestCfg, this.assetLoader, 0.9);
+    const foliage = new FoliageSystem(terrain, forestCfg, this.assetLoader, 1.0);
     const builder = new MapBuilder(terrain, foliage, forestCfg, this.assetLoader, []);
     this.dioramaFoliage = foliage;
 
-    // Hidden ghillie sniper nestled beside jagged boulders in tall dry grass!
+    // Hidden organic ghillie sniper nestled beside jagged boulders in thick dry reeds & wildflowers!
     const sniper = new GhillieCharacter(this.assetLoader, {
       head: 'dry_grass',
       body: 'dry_grass',
@@ -141,6 +147,7 @@ class GhillieWarsApp {
     const sy = terrain.getGroundHeight(10, -4);
     sniper.root.position.set(10, sy, -4);
     sniper.root.rotation.y = -0.6;
+    sniper.alignToSlope(terrain.getNormal(10, -4), 1);
     sniper.updateAnimation(0.1, 'prone', 0, 0, false, 0, true);
 
     this.dioramaGroup.add(terrain.mesh, foliage.group, builder.group, sniper.root);
@@ -211,7 +218,8 @@ class GhillieWarsApp {
 
     this.match = new MatchManager(this.engine, this.assetLoader, this.audio, this.storage, cfg, {
       onMatchEnd: (summary) => this.showMatchSummary(summary),
-      onTrinketToast: (name) => this.showToast(`TRINKET DISCOVERED: ${name} (+150 XP)`)
+      onTrinketToast: (name) => this.showToast(`TRINKET DISCOVERED: ${name} (+150 XP)`),
+      mp: cfg.isMultiplayer ? this.mp : null
     });
 
     this.state = 'playing';
@@ -296,17 +304,18 @@ class GhillieWarsApp {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsedSec += dt;
+    this.engine.updateAtmosphereTime(this.elapsedSec);
 
     if (this.state === 'menu') {
       // Smooth cinematic orbital camera around hidden dry-grass sniper
       this.dioramaFoliage?.update(this.elapsedSec);
-      const a = 0.25 + Math.sin(this.elapsedSec * 0.12) * 0.45;
-      const dist = 12.5;
+      const a = 0.28 + Math.sin(this.elapsedSec * 0.12) * 0.42;
+      const dist = 10.2;
       const tx = 10;
       const tz = -4;
-      this.engine.camera.position.set(tx + Math.sin(a) * dist, 5.2, tz + Math.cos(a) * dist);
-      this.engine.camera.lookAt(tx, 1.4, tz);
-      this.engine.camera.fov = 52;
+      this.engine.camera.position.set(tx + Math.sin(a) * dist, 4.1, tz + Math.cos(a) * dist);
+      this.engine.camera.lookAt(tx, 1.15, tz);
+      this.engine.camera.fov = 50;
       this.engine.camera.updateProjectionMatrix();
       this.engine.render();
     } else if (this.state === 'customize') {

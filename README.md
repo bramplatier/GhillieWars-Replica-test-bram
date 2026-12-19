@@ -1,80 +1,69 @@
-# Ghillie Wars — Replica
+# Ghillie Wars — Replica (5-Player Online & High-Graphics Edition)
 
-A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)).
+A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), **tuned specifically for tense 5-player online hunts** with lush high-density PBR foliage and organic ghillie camouflage where snipers genuinely disappear in plain sight.
 
 > *"Equip the environment. Hold still. Take the shot."*
 
 ![Ghillie Wars Main Menu](assets/screenshots/main-menu.png)
 
-## Features
+## What's New in the Graphics & 5-Player Edition
 
-- **5-Zone Independent Camouflage System** — Customize **Head, Body, Hands, Legs, and Feet** with ghillie foliage tuft cards (`Meadow Grass`, `Dry Grass`, `Forest Moss`, `Forest Dirt & Bark`) and surface-print camos (`Slate Stone`, `Alpine Snow`, `Desert Sand`, `Industrial Concrete`, `Oxidized Rust`). Switch presets mid-match via `Tab` / `G` or click **Match Surroundings**.
-- **True Concealment Physics** — Real-time stealth score factoring weighted camo affinity against underfoot surface, stance (`Stand` / `Crouch` / `Prone`), O(1) spatial grass density, movement speed, gunfire flash exposure, and scope glare.
-- **Rangefinder Binoculars & Ballistic Sniper Optics**:
-  - **Binoculars (`B` / `2`)**: Dual ocular view, live laser rangefinder distance in meters, bearing, elevation, target surface readout, and **zero scope glare**.
-  - **Sniper Scope (`RMB`)**: Calibrated mil-dot / BDC / NVG reticles, variable zoom (`4x` / `8x` / `12x` via mouse wheel), scope zeroing (`PageUp`/`PageDown` or `[`/`]`), breath-hold steadying (`Shift`), wind drift, and Night Vision (`N`).
-- **4 Rifles, 7 Attachments, 5 Finishes & 8 Field Gear Perks**: Starter `M24 SWS` (level playing field) plus `M40A3`, `VZ54`, and integrally suppressed `VSS Vintorez`. Cosmetic `Foliage Wrap` dynamically matches your body camo!
-- **5 Distinct Arenas + Tutorial + 1-Mile Shooting Range**:
-  - **Forest Ravine** — Rocky bluffs, waterfall cove, shallow river with waist-deep drowning limit, dense tall grass & boulders.
-  - **Meadows** — Rolling lush grass hills, abandoned barn, stone walls, soaring ambient birds.
-  - **Snow Mountains** — Alpine ridges, snowfall, foothills warehouses.
-  - **Factory Desert** — Industrial concrete rooftops, parapets, sandbags, climbable ladders, rusted fuel silos & hazy skyline.
-  - **Coast & Dunes** — Golden sand dunes, coastal bunkers & ocean cliffs.
-  - **Learn the Hunt (Tutorial)** — 4-step interactive training mission.
-  - **Shooting Range** — 11 targets from `100m` to `1,000m` plus `1 Mile (1,609m)` for the *Clean Sweep* challenge.
-- **Game Modes**: Battle Royale (prep timer, 1 life per round, 5-stage shrinking zone, shooter killcam, spectate), Deathmatch (60s UAV radar sweep), Team Deathmatch, Capture the Flag (physical flags with live world distance), plus **WebSocket LAN/Online Multiplayer Room Browser**.
-- **Interactive 3D Customize Studio** — Drag to rotate your sniper, toggle Stand/Crouch/Prone poses, and preview camouflage against Forest, Meadow, Snow, Sand, or Concrete backdrops.
-- **Tactical 100m Grid Map (`M`)** — Contour terrain render, `A–F` / `1–6` 100m grid, shrinking zone circles, UAV blips, and click-to-measure distance & bearing tool.
-- **Hidden Collectible Trinkets** — 3 hidden trinkets per map (`E` to collect) + 16 career achievements with XP progression.
+- **High-Fidelity PBR & Botanical Graphics** — 26 generated 512×512 textures including Sobel tangent **normal maps** for every terrain surface, mossy boulders, concrete walls, rusted silos & tree bark (`bark.png` / `bark_n.png`), **volumetric drifting cloud & sun-halo sky shader**, soft sunlit hemisphere lighting, and subtle **`EffectComposer` + `UnrealBloomPass` post-processing**.
+- **True Hide-in-Plain-Sight Density** — Tight **`280m` 5-player tactical arenas** carpeted in continuous overlapping grass, tall golden wildflower reeds (`wildflower_tuft.png`), chest-high hiding shrubs (`bush_foliage.png`), woodland ferns (`fern_cluster.png`), scattered mossy rocks, and **realistic multi-tiered layered-bough Pine & Oak trees** (no cone trees!).
+- **Organic Non-Blocky Ghillie Sniper** — Sculpted with rounded `CapsuleGeometry` / spheres and cloaked in **~100 billowing radial starburst foliage tuft cards** using the exact same backlit lighting as the ground vegetation + **prone terrain-slope alignment**, letting you reach **`99% INVISIBLE`** right inside ferns and tall grass!
+- **Full 5-Player Online Multiplayer (`host-5p.bat` / `npm run host`)**:
+  - **Single-port HTTP + WebSocket hosting** (`:3001`) serving both the game and real-time sync from **one link**.
+  - **5-Seat Online Lobby** with callsigns, Ready toggles, 5-zone camo swatches, host settings (Map, Mode, Max Players `2–8`, Fill Empty Seats with AI Bots), and **Copy Invite Link** (`?room=XXXXXX` auto-joins friends!).
+  - **Real-time 3D remote snipers**: 20 Hz state interpolation, live 5-zone camo sync, scope glare, spatial gunfire audio/tracers, and **authoritative PvP hit/headshot/elimination tracking** with killer killcam.
 
 ## Screenshots
 
-| 3D Customize Studio | Rangefinder Binoculars |
+| 3D Customize Studio (Organic Ghillie) | 5-Player Online Lobby |
 | :---: | :---: |
-| ![Customize Studio](assets/screenshots/customize-studio.png) | ![Rangefinder Binoculars](assets/screenshots/rangefinder-binoculars.png) |
+| ![Customize Studio](assets/screenshots/customize-studio.png) | ![5-Player Online Lobby](assets/screenshots/lobby-5p.png) |
 
-| Sniper Scope & Reticle | Tactical 100m Grid Map |
+| Forest Ravine — 99% Invisible Stealth | Meadows Wildflower Cover |
 | :---: | :---: |
-| ![Sniper Scope](assets/screenshots/sniper-scope.png) | ![Tactical Map](assets/screenshots/tactical-map.png) |
+| ![Forest Stealth 99%](assets/screenshots/forest-stealth-99.png) | ![Meadows Wildflowers](assets/screenshots/meadows-wildflowers.png) |
 
-| Factory Desert Rooftop | Shooting Range (100m–1 Mile) |
+| Rangefinder Binoculars | Sniper Scope & Reticle |
 | :---: | :---: |
-| ![Factory Desert Rooftop](assets/screenshots/factory-desert-rooftop.png) | ![Shooting Range](assets/screenshots/shooting-range.png) |
+| ![Rangefinder Binoculars](assets/screenshots/rangefinder-binoculars.png) | ![Sniper Scope](assets/screenshots/sniper-scope.png) |
+
+| Tactical 100m Grid Map | Shooting Range (100m–1 Mile) |
+| :---: | :---: |
+| ![Tactical Map](assets/screenshots/tactical-map.png) | ![Shooting Range](assets/screenshots/shooting-range.png) |
 
 ## Quick Start
 
-### Option 1: One-Click Windows Launcher
-Double-click `play.bat` in the project folder. It installs dependencies if missing, starts the WebSocket multiplayer server in a separate window, launches Vite, and opens `http://localhost:5173`.
-
-### Option 2: Manual Setup
+### Host a 5-Player Online Game (Recommended)
+Double-click **`host-5p.bat`** (Windows) or run:
 ```bash
-git clone https://github.com/bramplatier/GhillieWars-Replica-test-bram.git
-cd GhillieWars-Replica-test-bram
 npm install
-npm run generate-assets   # Generates 12 procedural 512×512 PNG textures & 13 WAV SFX
-npm run dev               # Starts game client on http://localhost:5173
+npm run host
 ```
+This builds `dist/` and starts a **single-port HTTP + WebSocket server on port `3001`**, printing your local & LAN URLs (`http://<your-ip>:3001`). Share the **Copy Invite Link** (`?room=XXXXXX`) with up to 4 friends!
 
-To host/join multiplayer rooms locally (optional — all solo/bot modes work immediately without it):
+### Play Solo / Local Dev
+Double-click **`play.bat`** or run:
 ```bash
-npm run server            # Starts WebSocket room server on ws://localhost:3001
+npm install
+npm run generate-assets   # Generates 26 PNG textures (incl. normal maps) & 13 WAV SFX
+npm run dev               # Vite dev server on http://localhost:5173
 ```
 
 ### Build & Tests
 ```bash
 npm run build             # Type-checks with tsc and builds production bundle into dist/
-npm test                  # Runs Vitest unit tests (ballistics, concealment, terrain, config)
+npm test                  # Runs Vitest suite (15/15 passing tests)
 ```
 
-## Controls
-
-See [docs/CONTROLS.md](docs/CONTROLS.md) for the full keyboard/mouse & gamepad mapping. Quick summary:
-- **Move / Crawl / Climb Ladder**: `WASD` / Arrows (`Shift` to Sprint / Fast Climb / Hold Breath)
-- **Crouch / Prone**: `C` / `Z` (or `Left Ctrl`)
-- **Freelook**: Hold `Alt`
-- **Binoculars / Rifle / Scope**: `B` (or `2`) / `1` / `RMB`
-- **Zoom / Zeroing / Night Vision**: `Mouse Wheel` / `PgUp` & `PgDn` (or `[` & `]`) / `N`
-- **Quick Camo / Tactical Map / Collect Trinket**: `Tab` (or `G`) / `M` / `E`
+## Core Features
+- **5-Zone Camouflage**: Independent **Head, Body, Hands, Legs, Feet** customization (`Tab`/`G` mid-match with 1-click *Match Surroundings*); rifle `Foliage Wrap` syncs dynamically with body camo.
+- **Optics & Ballistics**: Rangefinder Binoculars (`B`/`2`, **zero scope glare**), Sniper Scope (`RMB`, mil-dot/BDC/NVG, zoom `4x`/`8x`/`12x`, zeroing `PgUp`/`PgDn`, breath-hold `Shift`, Night Vision `N`), wind drift & gravity drop.
+- **4 Rifles & Loadout**: `M24 SWS` (level playing field starter), `M40A3`, `VZ54`, `VSS Vintorez`, 7 attachments, 5 finishes, and 8 field gear perks.
+- **5 Arenas + Tutorial + Shooting Range**: *Forest Ravine*, *Meadows*, *Snow Mountains*, *Factory Desert*, *Coast & Dunes*, *Learn the Hunt*, and *100m–1 Mile Shooting Range*.
+- **Modes**: 5-Player Battle Royale (prep timer, 1 life, 4-stage shrinking zone, killcam, spectate), Deathmatch (UAV radar sweep), Team Deathmatch, Capture the Flag.
 
 ## Documentation
 - [docs/RESEARCH.md](docs/RESEARCH.md) — Steam App 5211690 research & visual breakdown

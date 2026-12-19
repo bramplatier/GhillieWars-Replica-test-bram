@@ -8,6 +8,7 @@
     "generate-assets": "node scripts/generate-assets.mjs",
     "dev": "vite --port 5173",
     "server": "node server/multiplayerServer.mjs",
+    "host": "npm run build && node server/multiplayerServer.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
     "test": "vitest run"

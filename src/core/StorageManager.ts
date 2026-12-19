@@ -17,7 +17,7 @@ export function createDefaultSettings(): GameSettings {
     bullseyeCursor: false,
     sandboxUnlockAll: true, // Fair play out of the box — matches original level playing field!
     playerName: 'GhostSniper',
-    serverUrl: `ws://${location.hostname || 'localhost'}:3001`
+    serverUrl: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`
   };
 }
 
