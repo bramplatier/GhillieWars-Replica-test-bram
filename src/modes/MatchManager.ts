@@ -145,6 +145,24 @@ export class MatchManager {
   private lastSentSig = '';
   private killcamRemotePos: THREE.Vector3 | null = null;
 
+  // v5 Tactical Tools (Decoy Stone [3] & Smoke Canister [4]), Bullet Cam, Ribbons & Acoustic Compass
+  private smokeCount = 2;
+  private decoyCooldown = 0;
+  private throwables: {
+    kind: 'decoy' | 'smoke';
+    mesh: THREE.Mesh;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    life: number;
+  }[] = [];
+  private smokeClouds: { group: THREE.Group; life: number; maxLife: number }[] = [];
+  private activeRibbon: { title: string; subtitle: string; timer: number } | null = null;
+  private acousticCues: { bearingDeg: number; strength: number; timer: number }[] = [];
+  private bulletCamTimer = 0;
+  private bulletCamFrom = new THREE.Vector3();
+  private bulletCamTo = new THREE.Vector3();
+  private firstBloodAwarded = false;
+
   constructor(
     private readonly engine: Engine,
     private readonly assetLoader: AssetLoader,
@@ -421,6 +439,12 @@ export class MatchManager {
           this.audio.playSpatial('bush_rustle', pos, 28, Number(ev.volume ?? 0.45), this.player.position);
         } else if (ev.kind === 'twig_snap') {
           this.audio.playSpatial('twig_snap', pos, 44, 0.72, this.player.position);
+          this.pushAcousticCue(pos, 0.55);
+        } else if (ev.kind === 'decoy') {
+          this.audio.playSpatial('pebble_clink', pos, 42, 0.75, this.player.position);
+          this.pushAcousticCue(pos, 0.45);
+        } else if (ev.kind === 'smoke') {
+          this.spawnSmokeCloud(pos.x, pos.y, pos.z);
         }
       }),
 
@@ -496,7 +520,7 @@ export class MatchManager {
       const sp = this.mp ? this.config.onlineInit?.spawns?.[this.mp.clientId] : undefined;
       const sx = sp?.x ?? base.x + (Math.random() - 0.5) * 14;
       const sz = sp?.z ?? base.z + (Math.random() - 0.5) * 14;
-      this.player.spawnAt(sx, this.terrain.getHeight(sx, sz), sz, sp?.yaw ?? Math.atan2(-sx, -sz));
+      this.player.spawnAt(sx, this.terrain.getHeight(sx, sz), sz, sp?.yaw ?? Math.atan2(sx, sz));
       this.phase = 'prep';
       this.phaseTimer = 10;
       if (this.mp && this.mp.currentRoom) {
@@ -523,7 +547,7 @@ export class MatchManager {
       const spawn = sp
         ? { x: sp.x, y: this.terrain.getHeight(sp.x, sp.z), z: sp.z }
         : this.findSafeSpawn(0);
-      this.player.spawnAt(spawn.x, spawn.y, spawn.z, sp?.yaw ?? Math.atan2(-spawn.x, -spawn.z));
+      this.player.spawnAt(spawn.x, spawn.y, spawn.z, sp?.yaw ?? Math.atan2(spawn.x, spawn.z));
       this.phase = 'prep';
       this.phaseTimer = 25; // Hiders get head-start to conceal in bushes & grass!
       if (this.mp && this.mp.currentRoom) {
@@ -546,7 +570,7 @@ export class MatchManager {
       const spawn = onlineSpawn
         ? { x: onlineSpawn.x, y: this.terrain.getHeight(onlineSpawn.x, onlineSpawn.z), z: onlineSpawn.z }
         : this.findSafeSpawn(0);
-      this.player.spawnAt(spawn.x, spawn.y, spawn.z, onlineSpawn?.yaw ?? Math.atan2(-spawn.x, -spawn.z));
+      this.player.spawnAt(spawn.x, spawn.y, spawn.z, onlineSpawn?.yaw ?? Math.atan2(spawn.x, spawn.z));
       this.player.team = 0;
       this.phase = isBR ? 'prep' : 'live';
       this.phaseTimer = isBR ? GAME_CONFIG.matchDefaults.battleRoyale.prepDuration : 0;
@@ -711,21 +735,48 @@ export class MatchManager {
 
   private respawnPlayer(): void {
     const pt = this.findSafeSpawn(this.player.team);
-    this.player.spawnAt(pt.x, pt.y, pt.z, Math.atan2(-pt.x, -pt.z));
+    this.player.spawnAt(pt.x, pt.y, pt.z, Math.atan2(pt.x, pt.z));
     this.phase = 'live';
     this.playerRespawnTimer = 0;
     this.mp?.sendRespawn();
   }
 
-  update(dt: number, input: InputManager, overlayOpen: boolean): void {
+  update(rawDt: number, input: InputManager, overlayOpen: boolean): void {
+    // Cinematic slow-motion bullet cam (skippable with Space / Left Click!)
+    if (this.bulletCamTimer > 0) {
+      if (input.wasPressed('Space') || input.wasMousePressed(0)) {
+        this.bulletCamTimer = 0;
+      } else {
+        this.bulletCamTimer = Math.max(0, this.bulletCamTimer - rawDt);
+        const progress = 1 - this.bulletCamTimer / 1.5;
+        this.engine.camera.position.lerpVectors(this.bulletCamFrom, this.bulletCamTo, Math.min(1, progress * 0.85));
+        this.engine.camera.lookAt(this.bulletCamTo);
+        this.engine.camera.fov = THREE.MathUtils.lerp(this.engine.camera.fov, 44, 0.12);
+        this.engine.camera.updateProjectionMatrix();
+      }
+    }
+    const dt = this.bulletCamTimer > 0 ? rawDt * 0.22 : rawDt;
+
     this.elapsedSec += dt;
-    this.fpsAccum += dt;
+    this.decoyCooldown = Math.max(0, this.decoyCooldown - rawDt);
+    if (this.activeRibbon) {
+      this.activeRibbon.timer -= rawDt;
+      if (this.activeRibbon.timer <= 0) this.activeRibbon = null;
+    }
+    for (let i = this.acousticCues.length - 1; i >= 0; i--) {
+      this.acousticCues[i].timer -= rawDt;
+      if (this.acousticCues[i].timer <= 0) this.acousticCues.splice(i, 1);
+    }
+
+    this.fpsAccum += rawDt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.4) {
       this.fpsValue = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
     }
+
+    this.terrain.update(this.elapsedSec);
 
     if (this.hitMarkerTimer > 0) {
       this.hitMarkerTimer -= dt;
@@ -820,6 +871,17 @@ export class MatchManager {
     if (this.player.concealment.total >= 0.92 && this.phase === 'live') {
       if (this.storage.unlockAchievement('ghost_95')) this.matchNewAchievements.push('Invisible Man');
     }
+
+    // Tactical Throwables: [3] Distraction Stone & [4] Spotter Smoke Canister
+    if (canPlayerControl && this.phase === 'live' && this.player.alive && this.bulletCamTimer <= 0) {
+      if (input.wasPressed('Digit3') && this.decoyCooldown <= 0) {
+        this.launchThrowable('decoy');
+      }
+      if (input.wasPressed('Digit4') && this.smokeCount > 0) {
+        this.launchThrowable('smoke');
+      }
+    }
+    this.updateThrowablesAndSmoke(dt);
 
     if (fire) {
       this.spawnBullet('player', fire, true);
@@ -932,6 +994,7 @@ export class MatchManager {
           this.mapConfig.id === 'forest_ravine' ||
           this.mapConfig.id === 'snow_mountains';
         this.audio.playShotWithEcho(botFire.origin, false, this.player.position, isUrbanOrRavine);
+        this.pushAcousticCue(botFire.origin, 0.92);
         for (const other of this.bots) {
           if (other.id !== bot.id) other.hearShot(botFire.origin, 220, this.weather);
         }
@@ -1056,9 +1119,11 @@ export class MatchManager {
           GAME_CONFIG.physics.airDrag
         );
 
-        // Optional crisp visual tracer in Shooting Range (or subtle air streak)
+        // Supersonic bullet vapor wake (0.38s air condensation trail on player shots!)
         if (this.config.mode === 'range' && this.rangeTracerEnabled && bullet.isPlayerOwned) {
           this.addTracerSegment(prev, next, '#ffe188', 2.2);
+        } else if (bullet.isPlayerOwned && bullet.age < 0.72) {
+          this.addTracerSegment(prev, next, '#eef6ff', 0.38);
         } else if (bullet.age < 0.45) {
           this.addTracerSegment(prev, next, '#fff3c4', 0.08);
         }
@@ -1234,6 +1299,34 @@ export class MatchManager {
       }
       if (this.config.mode === 'tutorial') this.tutorialBotKilled = true;
       if (this.config.mode === 'tdm') this.scoreAlpha++;
+
+      // Award crisp Tactical Kill Ribbon + bonus XP!
+      const ribbon = !this.firstBloodAwarded
+        ? { title: 'FIRST BLOOD', subtitle: `${bot.name} · ${distance}m` }
+        : headshot
+          ? { title: 'HEADSHOT', subtitle: `Precision kill · ${distance}m` }
+          : distance >= 150
+            ? { title: `LONGSHOT ${distance}m`, subtitle: 'Wind & drop mastered' }
+            : this.player.inBush
+              ? { title: 'BUSH AMBUSH', subtitle: `Unseen elimination · ${distance}m` }
+              : this.player.concealment.total >= 0.72
+                ? { title: 'GHOST ELIMINATION', subtitle: `${Math.round(this.player.concealment.total * 100)}% concealed` }
+                : null;
+      this.firstBloodAwarded = true;
+      if (ribbon) {
+        this.activeRibbon = { ...ribbon, timer: 2.6 };
+        this.storage.addXp(25);
+        this.audio.play('ribbon_chime', 0.55);
+      }
+
+      // Cinematic Slow-Motion Bullet Cam on solo headshots or >= 90m kills!
+      if (!this.mp && this.storage.profile.settings.killCamEnabled !== false && (headshot || distance >= 90) && this.phase === 'live') {
+        const hitP = bot.position.clone().add(new THREE.Vector3(0, 0.7, 0));
+        const dir = hitP.clone().sub(this.player.position).normalize();
+        this.bulletCamTo.copy(hitP);
+        this.bulletCamFrom.copy(hitP).addScaledVector(dir, -12).add(new THREE.Vector3(0.8, 1.4, 0));
+        this.bulletCamTimer = 1.5;
+      }
     } else if (killerBot) {
       if (killerBot.team === 1) this.scoreAlpha++;
       if (killerBot.team === 2) this.scoreBravo++;
@@ -1513,6 +1606,101 @@ export class MatchManager {
     }
   }
 
+  private pushAcousticCue(worldPos: { x: number; z: number }, strength: number): void {
+    const dx = worldPos.x - this.player.position.x;
+    const dz = worldPos.z - this.player.position.z;
+    if (Math.hypot(dx, dz) < 4) return;
+    const bearingDeg = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+    this.acousticCues.push({ bearingDeg, strength, timer: 0.95 });
+    if (this.acousticCues.length > 5) this.acousticCues.shift();
+  }
+
+  private launchThrowable(kind: 'decoy' | 'smoke'): void {
+    const eye = this.player.character.getEyeWorldPosition();
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.engine.camera.quaternion).normalize();
+    const speed = kind === 'decoy' ? 22 : 17;
+    const vel = dir.clone().multiplyScalar(speed);
+    vel.y += 4.2;
+
+    const geo = kind === 'decoy' ? new THREE.DodecahedronGeometry(0.11, 0) : new THREE.CylinderGeometry(0.06, 0.06, 0.18, 8);
+    const mat = new THREE.MeshStandardMaterial({ color: kind === 'decoy' ? '#8c8a84' : '#3a4a3a', roughness: 0.75 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(eye).addScaledVector(dir, 0.5);
+    this.worldGroup.add(mesh);
+    this.throwables.push({ kind, mesh, pos: mesh.position.clone(), vel, life: 4.0 });
+
+    if (kind === 'decoy') this.decoyCooldown = 3.0;
+    else this.smokeCount--;
+    this.audio.play('vault_cloth', 0.35, 1.35);
+  }
+
+  private spawnSmokeCloud(x: number, y: number, z: number): void {
+    const g = new THREE.Group();
+    const smokeTex = makeSoftPuffTexture();
+    for (let i = 0; i < 18; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: smokeTex,
+        color: i % 2 === 0 ? '#d8deda' : '#c0c7c4',
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false
+      });
+      const puff = new THREE.Sprite(mat);
+      const a = (i / 18) * Math.PI * 2 + Math.random() * 0.4;
+      const r = 0.6 + Math.random() * 3.4;
+      puff.position.set(x + Math.cos(a) * r, y + 1.4 + Math.random() * 2.8, z + Math.sin(a) * r);
+      const sz = 5.4 + Math.random() * 3.2;
+      puff.scale.set(sz, sz * 0.85, 1);
+      g.add(puff);
+    }
+    this.worldGroup.add(g);
+    this.smokeClouds.push({ group: g, life: 16.0, maxLife: 16.0 });
+    this.foliage.addDynamicSmokeVolume(x, y + 1.5, z, 6.2, 16.0, this.elapsedSec);
+    this.audio.playSpatial('smoke_hiss', { x, y, z }, 90, 0.82, this.player.position);
+  }
+
+  private updateThrowablesAndSmoke(dt: number): void {
+    for (let i = this.throwables.length - 1; i >= 0; i--) {
+      const t = this.throwables[i];
+      t.life -= dt;
+      t.vel.y -= 13.5 * dt;
+      t.pos.addScaledVector(t.vel, dt);
+      t.mesh.position.copy(t.pos);
+      t.mesh.rotation.x += dt * 7;
+      const gh = this.terrain.getGroundHeight(t.pos.x, t.pos.z);
+      if (t.pos.y <= gh + 0.1 || t.life <= 0) {
+        const hitPos = { x: t.pos.x, y: Math.max(gh + 0.1, t.pos.y), z: t.pos.z };
+        if (t.kind === 'decoy') {
+          this.audio.playSpatial('pebble_clink', hitPos, 46, 0.72, this.player.position);
+          for (const b of this.bots) b.hearNoise(hitPos, 38, this.weather);
+          this.mp?.sendEnvEvent({ kind: 'decoy', ...hitPos, volume: 0.8 });
+        } else {
+          this.spawnSmokeCloud(hitPos.x, hitPos.y, hitPos.z);
+          this.mp?.sendEnvEvent({ kind: 'smoke', ...hitPos, volume: 1.0 });
+        }
+        this.worldGroup.remove(t.mesh);
+        this.throwables.splice(i, 1);
+      }
+    }
+
+    for (let i = this.smokeClouds.length - 1; i >= 0; i--) {
+      const sc = this.smokeClouds[i];
+      sc.life -= dt;
+      const fade = sc.life < 3.5 ? Math.max(0, sc.life / 3.5) : 1.0;
+      const expand = 1 + (1 - sc.life / sc.maxLife) * 0.35;
+      sc.group.children.forEach((child, idx) => {
+        child.scale.set(5.8 * expand, 4.9 * expand, 1);
+        child.position.y += dt * (0.04 + (idx % 3) * 0.02);
+        const m = (child as THREE.Sprite).material as THREE.SpriteMaterial;
+        m.opacity = 0.68 * fade;
+      });
+      if (sc.life <= 0) {
+        this.worldGroup.remove(sc.group);
+        this.smokeClouds.splice(i, 1);
+      }
+    }
+  }
+
   private findNearbyTrinket() {
     for (const t of this.mapBuilder.trinkets) {
       if (!t.collected && this.player.position.distanceTo(t.position) < 3.6) return t;
@@ -1627,6 +1815,11 @@ export class MatchManager {
       chatMessages: this.chatMessages.filter((c) => Date.now() - c.timestamp < 14000).slice(-5),
       pttActive: this.pttActive,
       reconnecting: this.reconnecting,
+      smokeCount: this.smokeCount,
+      decoyCooldown: this.decoyCooldown,
+      activeRibbon: this.activeRibbon ? { title: this.activeRibbon.title, subtitle: this.activeRibbon.subtitle } : null,
+      acousticCues: this.acousticCues.map((c) => ({ bearingDeg: c.bearingDeg, strength: c.strength })),
+      bulletCamActive: this.bulletCamTimer > 0,
       fps: this.fpsValue
     };
   }
@@ -1688,4 +1881,18 @@ export class MatchManager {
     this.mpUnsubs.length = 0;
     this.engine.scene.remove(this.worldGroup);
   }
+}
+
+function makeSoftPuffTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(242,245,244,0.95)');
+  grad.addColorStop(0.45, 'rgba(218,224,222,0.52)');
+  grad.addColorStop(1, 'rgba(200,206,204,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
 }

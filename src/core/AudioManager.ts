@@ -25,6 +25,11 @@ const SOUND_FILES = [
   'waterfall_loop',
   'bipod_deploy',
   'vault_cloth',
+  'breath_inhale',
+  'breath_exhale',
+  'pebble_clink',
+  'smoke_hiss',
+  'ribbon_chime',
   'uav_ping',
   'trinket_find'
 ] as const;

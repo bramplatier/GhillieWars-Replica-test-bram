@@ -84,7 +84,7 @@ export class SniperAI {
 
   spawnAt(x: number, y: number, z: number, terrain: TerrainSystem, zone: ZoneSystem): void {
     this.position.set(x, y, z);
-    this.yaw = Math.atan2(-x, -z);
+    this.yaw = Math.atan2(x, z);
     this.health = 100;
     this.alive = true;
     this.stance = 'crouch';

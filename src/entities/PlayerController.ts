@@ -114,6 +114,7 @@ export class PlayerController {
   private twigCooldown = 0;
   private snowPrintAccum = 0;
   private prevBraceState: WeaponBraceState = 'none';
+  private prevHoldingBreath = false;
   private rollTimer = 0;
   private rollDir = 0;
   private readonly rollDuration = 0.52;
@@ -544,9 +545,15 @@ export class PlayerController {
         this.submergedTimer = 0;
       }
 
-      // Breath hold while scoped
+      // Breath hold while scoped + calm inhale / exhale audio cues
       const shiftHeld = input.isDown('ShiftLeft') || input.isDown('ShiftRight') || gp.sprint;
       this.holdingBreath = this.opticMode === 'scope' && shiftHeld && this.breath > 2;
+      if (this.holdingBreath && !this.prevHoldingBreath) {
+        audio.play('breath_inhale', 0.34);
+      } else if (!this.holdingBreath && this.prevHoldingBreath) {
+        audio.play('breath_exhale', 0.3);
+      }
+      this.prevHoldingBreath = this.holdingBreath;
       if (this.holdingBreath) {
         this.breath = Math.max(0, this.breath - GAME_CONFIG.player.breathDrainRate * dt);
       } else {

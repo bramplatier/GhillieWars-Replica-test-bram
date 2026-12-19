@@ -264,7 +264,7 @@ function generateSpawns(room) {
     const r = radius * (0.78 + Math.random() * 0.22);
     const x = Math.round(Math.cos(a) * r * 10) / 10;
     const z = Math.round(Math.sin(a) * r * 10) / 10;
-    spawns[id] = { x, z, yaw: Math.atan2(-x, -z) };
+    spawns[id] = { x, z, yaw: Math.atan2(x, z) };
   });
   return spawns;
 }

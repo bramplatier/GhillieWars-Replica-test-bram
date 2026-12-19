@@ -16,7 +16,7 @@ export class RifleModel {
   readonly group = new THREE.Group();
   readonly muzzleAnchor = new THREE.Object3D();
   readonly scopeGlareAnchor = new THREE.Object3D();
-  readonly muzzleFlashLight = new THREE.PointLight('#ffcb7a', 0, 14);
+  readonly muzzleFlashLight = new THREE.PointLight('#ffcb7a', 0, 20);
   private readonly muzzleFlashMesh: THREE.Mesh;
   private boltHandle: THREE.Mesh | null = null;
   private flashTimer = 0;
@@ -232,10 +232,10 @@ export class RifleModel {
   }
 
   triggerMuzzleFlash(suppressed: boolean): void {
-    this.flashTimer = suppressed ? 0.04 : 0.095;
+    this.flashTimer = suppressed ? 0.04 : 0.11;
     this.muzzleFlashMesh.visible = !suppressed;
-    this.muzzleFlashMesh.scale.setScalar(0.85 + Math.random() * 0.55);
-    this.muzzleFlashLight.intensity = suppressed ? 0.45 : 5.2;
+    this.muzzleFlashMesh.scale.setScalar(0.9 + Math.random() * 0.6);
+    this.muzzleFlashLight.intensity = suppressed ? 0.45 : 6.8;
 
     // Eject spinning brass casing
     const casing = new THREE.Mesh(

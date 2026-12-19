@@ -19,6 +19,8 @@
 | `PageDown` / `[` | Decrease Scope Zeroing |
 | `B` or `2` | Toggle Rangefinder Binoculars (NO scope glare!) |
 | `1` | Return to Rifle (unscoped) |
+| `3` | Throw **Distraction Stone** (unlimited, 3s cooldown — lures bots & enemies!) |
+| `4` | Throw **Spotter Smoke Canister** (2/match — soft volumetric cover blocking AI LOS!) |
 | `R` | Reload Magazine |
 | `N` | Toggle Night Vision (NVG) |
 | `Tab` or `G` | Open Quick Camouflage Switcher (mid-match) |

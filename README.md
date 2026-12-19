@@ -1,10 +1,30 @@
-# Ghillie Wars — Replica (v4 Next-Level Stealth, Foliage & 5-Player Overhaul)
+# Ghillie Wars — Replica (v5 RTX-Style Realism, Ruins & Tactical Fun Overhaul)
 
-A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), **engineered for tense 5-player online hunts** with ecological interactive vegetation, true bush/foliage line-of-sight blocking, multi-channel PBR rendering, weather gameplay, **Destroyed City**, and multi-layer articulated ghillie camouflage.
+A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), **engineered for tense 5-player online hunts** with screen-space volumetric god rays, backlit foliage subsurface scattering (SSS), reflective animated rain puddles, ecological interactive vegetation, true bush & smoke line-of-sight blocking, **Destroyed City** ruins, `[3]` distraction stones, `[4]` smoke canisters, cinematic bullet cam, and multi-layer articulated ghillie camouflage.
 
 > *"Equip the environment. Hold still. Take the shot."*
 
 ![Ghillie Wars Main Menu](assets/screenshots/main-menu.png)
+
+## v5 RTX-Style Realism & Tactical Showcase
+
+| Destroyed City — Rain Puddles, Vehicle Wreck & Volumetric Smoke | Forest Ravine — Morning God Rays & Backlit SSS Grass |
+| :---: | :---: |
+| ![Destroyed City v5 Smoke](assets/screenshots/destroyed-city-v5-smoke.png) | ![Forest Morning SSS v5](assets/screenshots/forest-morning-sss-v5.png) |
+
+| Snow Mountains — Snow-Capped Boulders & Near-Invisible Alpine Camo |
+| :---: |
+| ![Snow Mountains v5](assets/screenshots/snow-mountains-v5.png) |
+
+### What's New in v5
+- **Screen-Space Volumetric Sun Shafts ("God Rays") & `ULTRA` Tier** ([Engine.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/core/Engine.ts)): 10-tap sun-aligned radial scatter pass that flares naturally through trees & morning mist when facing the sun (auto-fades at night/rain/NVG), plus **`ULTRA (4K Shadows)`** (`4096×4096` shadow map).
+- **Reflective Rainwater Puddles + Animated Ripple Rings** ([TerrainSystem.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/world/TerrainSystem.ts)): Flat basins collect shimmering sky-reflecting rainwater (`roughness = 0.04`) with concentric expanding raindrop ripples, plus cracked weathered concrete/asphalt with zero grid seams.
+- **Backlit Foliage Subsurface Scattering (SSS) & Snow-Capped Boulders** ([FoliageSystem.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/world/FoliageSystem.ts), [MapBuilder.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/world/MapBuilder.ts)): Finer 8-blade tapered 3D grass clumps & alpha foliage transmit warm backlit sunlight; rocks in snowy weather automatically receive frosted world-up snow caps.
+- **Upgraded `Destroyed City` Ruins & Fixed Inward Spawn Facing**: Multi-part burned-out military truck wrecks with peek-through cab pillars, curved khaki sandbag sniper nests (automatic **`BRACED`** kneeling cover!), jagged broken parapets, protruding rusted steel rebar, tilted streetlamps, and soft rising crater smoke plumes. Fixed inward spawn yaw (`Math.atan2(x, z)`) across server, player & AI.
+- **Tactical Tools, Bullet Cam & Audio Polish** ([MatchManager.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/modes/MatchManager.ts), [TacticalHUD.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/ui/TacticalHUD.ts)):
+  - **`[3]` Distraction Stone** (unlimited, 3s cooldown -> arcing pebble, `pebble_clink`, lures AI bots & relays online!).
+  - **`[4]` Spotter Smoke Canister** (2/match -> soft radial volumetric smoke screen that **genuinely blocks AI LOS** & relays to all 5 online players!).
+  - **Supersonic bullet vapor wake**, boosted dynamic muzzle-flash light, skippable **cinematic slow-motion bullet cam** (solo headshots & `90m+` kills, toggleable in Settings), **breath inhale/exhale audio**, **directional acoustic compass ripple**, and **tactical Kill Ribbons** (`FIRST BLOOD`, `HEADSHOT`, `LONGSHOT`, `BUSH AMBUSH`, `GHOST ELIMINATION`, `+25 XP`).
 
 ## Visual Progression (v1 → v3 → v4)
 
@@ -60,10 +80,10 @@ Builds `dist/` and serves both the game and WebSocket multiplayer on **`http://l
 ### Local Dev / Build / Tests
 ```bash
 npm install
-npm run generate-assets   # Regenerates all 53 PBR/botanical PNGs & 26 WAV audio assets
+npm run generate-assets   # Regenerates all 53 PBR/botanical PNGs & 31 WAV audio assets
 npm run dev               # Vite dev server (http://localhost:5173)
 npm run build             # Type-checks (tsc) & builds dist/
-npm test                  # Vitest suite (22/22 passing across 5 suites)
+npm test                  # Vitest suite (24/24 passing across 5 suites)
 ```
 
 ## Documentation

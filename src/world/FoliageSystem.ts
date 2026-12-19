@@ -79,6 +79,8 @@ export class FoliageSystem {
   private readonly cellSize = 5;
   private readonly windUniforms: { value: number }[] = [];
   private readonly windScaleUniform = { value: 1.0 };
+  private readonly dynamicSmokes: { x: number; y: number; z: number; radius: number; expiresAt: number }[] = [];
+  private lastElapsedSec = 0;
 
   // Multi-sniper bending (local player + up to 4 nearest remotes/bots)
   private readonly sniperUniforms: THREE.Vector4[] = Array.from(
@@ -292,10 +294,18 @@ export class FoliageSystem {
     };
   }
 
+  addDynamicSmokeVolume(x: number, y: number, z: number, radius: number, durationSec: number, elapsedSec: number): void {
+    this.dynamicSmokes.push({ x, y, z, radius, expiresAt: elapsedSec + durationSec });
+  }
+
+  getActiveSmokeCount(): number {
+    return this.dynamicSmokes.length;
+  }
+
   /**
    * True optical visibility obstruction through bushes, brambles, thorn shrubs,
-   * young pine saplings & tall reeds along segment a -> b.
-   * Used directly by SniperAI so dense bushes genuinely break line-of-sight!
+   * young pine saplings, tall reeds AND active tactical smoke clouds along segment a -> b.
+   * Used directly by SniperAI so dense bushes & smoke genuinely break line-of-sight!
    */
   getFoliageObstruction(a: Vec3, b: Vec3): number {
     const dx = b.x - a.x;
@@ -303,6 +313,19 @@ export class FoliageSystem {
     const dz = b.z - a.z;
     const dist = Math.hypot(dx, dy, dz);
     if (dist < 1.2) return 0;
+
+    // Check active tactical smoke screens first (near-total optical occlusion!)
+    for (const s of this.dynamicSmokes) {
+      if (this.lastElapsedSec > s.expiresAt) continue;
+      const ab2 = dx * dx + dy * dy + dz * dz;
+      const t = Math.max(0, Math.min(1, ((s.x - a.x) * dx + (s.y - a.y) * dy + (s.z - a.z) * dz) / ab2));
+      const cx = a.x + dx * t;
+      const cy = a.y + dy * t;
+      const cz = a.z + dz * t;
+      if (Math.hypot(cx - s.x, cy - s.y, cz - s.z) < s.radius * 0.92) {
+        return 0.95;
+      }
+    }
 
     const steps = Math.min(44, Math.max(6, Math.ceil(dist / 2.2)));
     let occlusion = 0;
@@ -1059,12 +1082,15 @@ export class FoliageSystem {
           `uniform float uFogHeight;\nuniform float uFogFalloff;\nuniform float uFogStrength;\nuniform vec3 uSunDir;\nuniform vec3 uSunScatter;\nvarying vec3 vBladeWorld;\n` +
           shader.fragmentShader.replace(
             '#include <fog_fragment>',
-            `#ifdef USE_FOG
+            `// Backlit subsurface scattering translucency (sun glowing through grass blades!)
+            vec3 sssDir = normalize(vBladeWorld - cameraPosition);
+            float sss = pow(clamp(dot(sssDir, normalize(uSunDir)), 0.0, 1.0), 3.0);
+            gl_FragColor.rgb += vec3(0.42, 0.54, 0.16) * sss * 0.36;
+            #ifdef USE_FOG
               float vfDist = length(cameraPosition - vBladeWorld);
               float vfH = clamp(exp(-(vBladeWorld.y - uFogHeight) * uFogFalloff), 0.0, 1.0);
               float vfMist = (1.0 - exp(-vfDist * fogDensity * 1.12)) * vfH * uFogStrength;
-              vec3 vfDir = normalize(vBladeWorld - cameraPosition);
-              float vfSun = pow(max(dot(vfDir, normalize(uSunDir)), 0.0), 5.0);
+              float vfSun = pow(max(dot(sssDir, normalize(uSunDir)), 0.0), 5.0);
               vec3 vfCol = mix(fogColor, uSunScatter, vfSun * 0.5);
               gl_FragColor.rgb = mix(gl_FragColor.rgb, vfCol, clamp(vfMist, 0.0, 0.9));
             #endif`
@@ -1307,11 +1333,14 @@ export class FoliageSystem {
           `uniform float uFogHeight;\nuniform float uFogFalloff;\nuniform float uFogStrength;\nuniform vec3 uSunDir;\nuniform vec3 uSunScatter;\nvarying vec3 vFolWorld;\n` +
           shader.fragmentShader.replace(
             '#include <fog_fragment>',
-            `#ifdef USE_FOG
+            `// Backlit subsurface scattering translucency (sun shining through ferns & leaves!)
+            vec3 vfDir = normalize(vFolWorld - cameraPosition);
+            float fSss = pow(clamp(dot(vfDir, normalize(uSunDir)), 0.0, 1.0), 3.0);
+            gl_FragColor.rgb += vec3(0.38, 0.50, 0.16) * fSss * 0.34;
+            #ifdef USE_FOG
               float vfDist = length(cameraPosition - vFolWorld);
               float vfH = clamp(exp(-(vFolWorld.y - uFogHeight) * uFogFalloff), 0.0, 1.0);
               float vfMist = (1.0 - exp(-vfDist * fogDensity * 1.12)) * vfH * uFogStrength;
-              vec3 vfDir = normalize(vFolWorld - cameraPosition);
               float vfSun = pow(max(dot(vfDir, normalize(uSunDir)), 0.0), 5.0);
               vec3 vfCol = mix(fogColor, uSunScatter, vfSun * 0.5);
               gl_FragColor.rgb = mix(gl_FragColor.rgb, vfCol, clamp(vfMist, 0.0, 0.9));
@@ -1324,7 +1353,11 @@ export class FoliageSystem {
   }
 
   update(elapsedSec: number, dt = 0.016): void {
+    this.lastElapsedSec = elapsedSec;
     for (const u of this.windUniforms) u.value = elapsedSec;
+    for (let i = this.dynamicSmokes.length - 1; i >= 0; i--) {
+      if (elapsedSec > this.dynamicSmokes[i].expiresAt) this.dynamicSmokes.splice(i, 1);
+    }
 
     // Gradually recover flattened grass/fern trail stamps over ~22 seconds!
     const decay = dt / 22.0;
@@ -1365,7 +1398,7 @@ function create3DGrassClumpGeometry(): THREE.BufferGeometry {
   const indices: number[] = [];
   let vOff = 0;
 
-  const blades = 7;
+  const blades = 8;
   for (let b = 0; b < blades; b++) {
     const a = (b / blades) * Math.PI * 2 + (b % 2) * 0.3;
     const rad = 0.08 + (b % 3) * 0.16;
@@ -1375,9 +1408,9 @@ function create3DGrassClumpGeometry(): THREE.BufferGeometry {
     const dirZ = Math.sin(a + 0.25);
     const sideX = -dirZ;
     const sideZ = dirX;
-    const height = 0.62 + (b % 3) * 0.18;
-    const width = 0.095;
-    const lean = 0.22 + (b % 2) * 0.14;
+    const height = 0.56 + (b % 4) * 0.14;
+    const width = 0.074;
+    const lean = 0.2 + (b % 3) * 0.09;
 
     const segs = 3;
     for (let s = 0; s <= segs; s++) {

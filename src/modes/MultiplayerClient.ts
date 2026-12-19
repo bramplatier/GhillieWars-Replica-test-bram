@@ -212,7 +212,7 @@ export class MultiplayerClient {
     this.send({ type: 'vote_map', mapId });
   }
 
-  sendEnvEvent(ev: { kind: 'step' | 'rustle' | 'twig_snap' | 'trail'; x: number; y: number; z: number; surface?: SurfaceType; volume?: number; isProne?: boolean }): void {
+  sendEnvEvent(ev: { kind: 'step' | 'rustle' | 'twig_snap' | 'trail' | 'decoy' | 'smoke'; x: number; y: number; z: number; surface?: SurfaceType; volume?: number; isProne?: boolean }): void {
     this.send({ type: 'env_event', event: ev });
   }
 

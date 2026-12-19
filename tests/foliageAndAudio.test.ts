@@ -84,4 +84,32 @@ describe('Ecological Foliage, LOS Obstruction & Spatial Audio', () => {
     expect(getWeatherAudioMasking('heavy_rain')).toBeGreaterThan(getWeatherAudioMasking('rain'));
     expect(getWeatherAudioMasking('rain')).toBeGreaterThan(0);
   });
+
+  it('blocks optical LOS through active tactical smoke screens and expires them cleanly', () => {
+    const map = getMapConfig('destroyed_city');
+    const loader = makeMockAssetLoader();
+    const terrain = new TerrainSystem(map, loader);
+    const foliage = new FoliageSystem(terrain, map, loader, 0.5);
+
+    const before = foliage.getFoliageObstruction({ x: -12, y: 1.5, z: 0 }, { x: 12, y: 1.5, z: 0 });
+    foliage.addDynamicSmokeVolume(0, 1.5, 0, 6.2, 16.0, 10.0);
+    foliage.update(11.0, 0.016);
+    const during = foliage.getFoliageObstruction({ x: -12, y: 1.5, z: 0 }, { x: 12, y: 1.5, z: 0 });
+    expect(during).toBeGreaterThanOrEqual(0.9);
+    expect(during).toBeGreaterThan(before);
+
+    foliage.update(30.0, 0.016);
+    expect(foliage.getActiveSmokeCount()).toBe(0);
+  });
+
+  it('faces inward spawn yaw directly toward arena center (0, 0)', () => {
+    for (const [x, z] of [[50, 0], [-50, 0], [0, 50], [32, -48]]) {
+      const yaw = Math.atan2(x, z);
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      const toCenterLen = Math.hypot(-x, -z);
+      const dot = (fx * -x + fz * -z) / toCenterLen;
+      expect(dot).toBeCloseTo(1.0, 5);
+    }
+  });
 });

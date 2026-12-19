@@ -445,16 +445,22 @@ generatePBRTriplet('terrain_rock', 505, 4.2, (u, v, n1, n2, micro, ridge) => {
   };
 });
 
-generatePBRTriplet('terrain_concrete', 606, 2.5, (u, v, n1, n2, micro) => {
-  const seamX = Math.min(u % 0.5, 0.5 - (u % 0.5)) < 0.004;
-  const seamY = Math.min(v % 0.5, 0.5 - (v % 0.5)) < 0.004;
-  const seam = seamX || seamY ? 0.7 : 1.0;
-  const base = mixRGB([124, 122, 116], [170, 166, 156], n1 * 0.7 + micro * 0.3);
-  const stain = mixRGB(base, [94, 90, 82], Math.max(0, n2 - 0.55) * 1.0);
+// Organic weathered urban asphalt/concrete with hairline cracks & grime (zero harsh grid seams!)
+generatePBRTriplet('terrain_concrete', 606, 2.2, (u, v, n1, n2, micro, ridge) => {
+  const crack = voronoiEdgeTile(u + n1 * 0.05, v + n2 * 0.05, 5, 619);
+  const hairline = crack < 0.07 ? 0.62 + (crack / 0.07) * 0.38 : 1.0;
+  const wear = Math.sin((u * 2.0 + n1 * 0.35) * Math.PI * 2) * 0.5 + 0.5;
+  const base = mixRGB([112, 111, 106], [156, 152, 144], n1 * 0.62 + micro * 0.28 + wear * 0.1);
+  const grime = mixRGB(base, [76, 74, 68], Math.max(0, n2 - 0.58) * 1.15);
+  const aggregate = (micro - 0.5) * 14 + (ridge - 0.5) * 8;
   return {
-    rgb: [stain[0] * seam, stain[1] * seam, stain[2] * seam],
-    h: (n1 * 0.4 + n2 * 0.3 + micro * 0.3) * seam,
-    r: 0.78 + n2 * 0.16
+    rgb: [
+      grime[0] * hairline + aggregate,
+      grime[1] * hairline + aggregate * 0.98,
+      grime[2] * hairline + aggregate * 0.95
+    ],
+    h: (n1 * 0.36 + micro * 0.34 + ridge * 0.3) * hairline,
+    r: 0.78 + n2 * 0.16 - (1 - hairline) * 0.12
   };
 });
 
@@ -1251,6 +1257,89 @@ function synthAudioAssets() {
       out[i] = (scrape + thump) * 0.72;
     }
     writeWAV(path.join(AUDIO_DIR, 'vault_cloth.wav'), out);
+  }
+
+  // Breath hold inhale (calm controlled low-mid intake)
+  {
+    const len = Math.floor(SR * 0.42);
+    const out = new Float32Array(len);
+    let lp = 0;
+    let prev = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const env = Math.sin(Math.min(1, t / 0.42) * Math.PI);
+      const w = noise();
+      const hp = w - prev * 0.85;
+      prev = w;
+      lp += 0.14 * (hp - lp);
+      out[i] = lp * env * 0.45;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'breath_inhale.wav'), out);
+  }
+
+  // Breath hold exhale (soft gentle release)
+  {
+    const len = Math.floor(SR * 0.48);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const env = Math.sin(Math.min(1, t / 0.14) * Math.PI * 0.5) * Math.exp(-Math.max(0, t - 0.1) * 5.8);
+      lp += 0.1 * (noise() - lp);
+      out[i] = lp * env * 0.4;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'breath_exhale.wav'), out);
+  }
+
+  // Distraction stone / pebble clink bounce
+  {
+    const len = Math.floor(SR * 0.45);
+    const out = new Float32Array(len);
+    const hits = [0, 0.14, 0.25];
+    hits.forEach((h0, idx) => {
+      const amp = idx === 0 ? 0.72 : idx === 1 ? 0.42 : 0.22;
+      const s0 = Math.floor(h0 * SR);
+      const fBase = 1620 + idx * 240;
+      for (let k = 0; k < Math.floor(SR * 0.12) && s0 + k < len; k++) {
+        const dt = k / SR;
+        const click = noise() * Math.exp(-dt * 140) * 0.65;
+        const ring = Math.sin(dt * Math.PI * 2 * fBase) * Math.exp(-dt * 68) * 0.5;
+        out[s0 + k] += (click + ring) * amp;
+      }
+    });
+    writeWAV(path.join(AUDIO_DIR, 'pebble_clink.wav'), out);
+  }
+
+  // Smoke canister pressurized pop + sustained hiss
+  {
+    const len = Math.floor(SR * 1.9);
+    const out = new Float32Array(len);
+    let prev = 0;
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const pop = Math.sin(t * Math.PI * 2 * (190 - t * 60)) * Math.exp(-t * 36) * 0.7;
+      const hissEnv = t < 0.04 ? t / 0.04 : Math.exp(-(t - 0.04) * 1.15);
+      const w = noise();
+      const hp = w - prev * 0.76;
+      prev = w;
+      lp += 0.32 * (hp - lp);
+      out[i] = Math.max(-0.95, Math.min(0.95, pop + lp * hissEnv * 0.58));
+    }
+    writeWAV(path.join(AUDIO_DIR, 'smoke_hiss.wav'), out);
+  }
+
+  // Subtle tactile tactical kill ribbon chime
+  {
+    const len = Math.floor(SR * 0.42);
+    const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const tone1 = Math.sin(t * Math.PI * 2 * 660) * Math.exp(-t * 8.5) * 0.32;
+      const tone2 = t > 0.07 ? Math.sin((t - 0.07) * Math.PI * 2 * 990) * Math.exp(-(t - 0.07) * 7.2) * 0.28 : 0;
+      out[i] = tone1 + tone2;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'ribbon_chime.wav'), out);
   }
 }
 

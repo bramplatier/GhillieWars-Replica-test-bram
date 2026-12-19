@@ -135,8 +135,28 @@ export class TacticalHUD {
       )
       .join('');
 
+    const ribbonHtml = snap.activeRibbon
+      ? `<div style="position:absolute;top:86px;left:50%;transform:translateX(-50%);background:linear-gradient(90deg,transparent,rgba(18,22,16,0.92) 20%,rgba(18,22,16,0.92) 80%,transparent);border-top:1px solid #c3b27e;border-bottom:1px solid #c3b27e;padding:6px 32px;text-align:center;pointer-events:none;">
+          <div style="font-size:13px;font-weight:800;letter-spacing:2.5px;color:#e5c36a;">★ ${snap.activeRibbon.title}</div>
+          <div style="font-size:10px;color:#eae7dc;letter-spacing:1px;">${snap.activeRibbon.subtitle}</div>
+         </div>`
+      : '';
+
+    const acousticDotsHtml = snap.acousticCues
+      .map((cue) => {
+        let rel = ((cue.bearingDeg - snap.headingDeg + 540) % 360) - 180;
+        const pct = Math.max(4, Math.min(96, 50 + (rel / 95) * 46));
+        return `<span style="position:absolute;bottom:-3px;left:${pct}%;transform:translateX(-50%);width:${10 + cue.strength * 8}px;height:4px;background:rgba(235,108,68,${0.4 + cue.strength * 0.55});border-radius:2px;"></span>`;
+      })
+      .join('');
+
     this.root.innerHTML = `
-      <div class="hud-compass"><span class="hud-compass-deg">${compassLabel(snap.headingDeg)}</span></div>
+      <div class="hud-compass" style="overflow:visible;">
+        <span class="hud-compass-deg">${compassLabel(snap.headingDeg)}</span>
+        ${acousticDotsHtml}
+      </div>
+      ${ribbonHtml}
+      ${snap.bulletCamActive ? `<div class="hud-banner" style="top:auto;bottom:92px;border-color:#e5c36a;">CINEMATIC SHOT · [SPACE / CLICK] SKIP</div>` : ''}
       <div class="hud-top-right">${topRightHtml}</div>
       ${ctfHtml}
       ${banners.length > 0 ? `<div class="hud-banner">${banners[0]}</div>` : ''}
@@ -181,8 +201,9 @@ export class TacticalHUD {
         <div class="hud-weapon-box">
           <div style="font-size:11px;color:var(--khaki);letter-spacing:1px;">${snap.rifleName} · ZERO ${snap.zeroingMeters}m${snap.nvgActive ? ' · NVG' : ''} · ${snap.windSpeed.toFixed(1)}m/s</div>
           <div class="hud-ammo">${snap.reloading ? 'RELOAD' : `${snap.ammoInMag} <span style="font-size:14px;color:var(--muted)">/ ${snap.reserveAmmo}</span>`}</div>
+          <div style="font-size:10px;color:var(--muted);margin-top:2px;font-family:var(--mono);">[3] STONE ${snap.decoyCooldown > 0 ? `${Math.ceil(snap.decoyCooldown)}s` : 'RDY'} · [4] SMOKE x${snap.smokeCount}</div>
         </div>
-        <div class="hud-controls-mini">C:Crouch · X:Kneel · Z:Prone · Q/E:Roll · Space:Vault · F1:Scores · Enter:Chat · TAB:Camo · M:Map</div>
+        <div class="hud-controls-mini">C:Crouch · X:Kneel · Z:Prone · Q/E:Roll · Space:Vault · 3:Stone · 4:Smoke · F1:Scores · M:Map</div>
       </div>
     `;
   }

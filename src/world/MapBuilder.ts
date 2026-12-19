@@ -38,6 +38,7 @@ export class MapBuilder {
   private water: Water | null = null;
   private snowParticles: THREE.Points | null = null;
   private rainLines: THREE.LineSegments | null = null;
+  private ruinSmokePlumes: { pts: THREE.Points; baseY: number }[] = [];
   private waterfallMist: THREE.Points | null = null;
   private dustMotes: THREE.Points | null = null;
   private birds: THREE.Mesh[] = [];
@@ -173,6 +174,19 @@ export class MapBuilder {
       roughnessMap: rTex,
       roughness: 0.88
     });
+    if (this.map.id === 'snow_mountains' || this.weather === 'snow') {
+      mat.customProgramCacheKey = () => 'rock_snow_cap';
+      mat.onBeforeCompile = (shader) => {
+        shader.vertexShader = `varying vec3 vRkNorm;\n` + shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>\nvRkNorm = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+        shader.fragmentShader = `varying vec3 vRkNorm;\n` + shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>\nfloat snowCap = smoothstep(0.42, 0.78, vRkNorm.y);\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.98), snowCap * 0.85);`
+        );
+      };
+    }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y + radius * 0.22 * squashY, z);
     mesh.castShadow = true;
@@ -187,6 +201,182 @@ export class MapBuilder {
       maxY: y + radius * squashY * 1.15,
       surface: 'stone'
     });
+  }
+
+  /**
+   * Multi-part burned-out military truck / SUV wreck (solid cover, vaultable hood, sniper ambiance!).
+   */
+  private addVehicleWreck(x: number, z: number, yaw: number): void {
+    const y = this.terrain.getGroundHeight(x, z);
+    const g = new THREE.Group();
+    const rustMat = new THREE.MeshStandardMaterial({
+      map: this.assetLoader.cloneRepeated('terrain_rust.png', 2, 1),
+      normalMap: this.assetLoader.cloneRepeated('terrain_rust_n.png', 2, 1),
+      roughness: 0.86,
+      metalness: 0.35,
+      color: '#5a4438'
+    });
+    const tireMat = new THREE.MeshStandardMaterial({ color: '#1b1d1c', roughness: 0.96 });
+    const charMat = new THREE.MeshStandardMaterial({ color: '#242220', roughness: 0.92 });
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.42, 4.6), charMat);
+    chassis.position.y = 0.48;
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    g.add(chassis);
+
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.56, 1.5), rustMat);
+    hood.position.set(0, 0.96, -1.42);
+    hood.castShadow = true;
+    g.add(hood);
+
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.58, 1.75), rustMat);
+    bed.position.set(0, 0.98, 1.32);
+    bed.castShadow = true;
+    g.add(bed);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.14, 1.55), rustMat);
+    roof.position.set(0, 1.88, -0.05);
+    roof.castShadow = true;
+    g.add(roof);
+
+    // 4 hollow cab pillars so you can peek/shoot right through burned-out windows!
+    for (const [px, pz] of [[-0.88, -0.72], [0.88, -0.72], [-0.88, 0.62], [0.88, 0.62]]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.84, 0.11), rustMat);
+      pillar.position.set(px, 1.48, pz);
+      g.add(pillar);
+    }
+
+    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.28, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    for (const [wx, wz] of [[-1.02, -1.45], [1.02, -1.45], [-1.02, 1.45], [1.02, 1.45]]) {
+      const w = new THREE.Mesh(wheelGeo, tireMat);
+      w.position.set(wx, 0.42, wz);
+      w.castShadow = true;
+      g.add(w);
+    }
+
+    g.position.set(x, y, z);
+    g.rotation.y = yaw;
+    this.group.add(g);
+
+    // Solid cover collider approximating truck footprint (braceable height!)
+    const halfW = Math.abs(Math.cos(yaw)) * 1.1 + Math.abs(Math.sin(yaw)) * 2.2;
+    const halfD = Math.abs(Math.sin(yaw)) * 1.1 + Math.abs(Math.cos(yaw)) * 2.2;
+    this.terrain.boxColliders.push({
+      minX: x - halfW,
+      maxX: x + halfW,
+      minY: y,
+      maxY: y + 1.25,
+      minZ: z - halfD,
+      maxZ: z + halfD,
+      surface: 'rust',
+      walkableTop: true,
+      vaultable: true
+    });
+  }
+
+  /**
+   * Curved stacked khaki sandbag sniper nest (1.05m height — automatic BRACED kneeling cover!).
+   */
+  private addSandbagNest(x: number, z: number, yaw: number): void {
+    const y = this.terrain.getGroundHeight(x, z);
+    const bagMat = new THREE.MeshStandardMaterial({
+      map: this.assetLoader.cloneRepeated('terrain_sand.png', 2, 1),
+      roughness: 0.96,
+      color: '#b8aa82'
+    });
+    const bagGeo = new THREE.CapsuleGeometry(0.18, 0.56, 4, 8);
+    bagGeo.rotateZ(Math.PI / 2);
+    const g = new THREE.Group();
+    for (let row = 0; row < 3; row++) {
+      for (let col = -2; col <= 2; col++) {
+        const bag = new THREE.Mesh(bagGeo, bagMat);
+        const offsetX = col * 0.72 + (row % 2 === 1 ? 0.25 : 0);
+        const curveZ = -Math.abs(col) * 0.14;
+        bag.position.set(offsetX, 0.18 + row * 0.34, curveZ);
+        bag.rotation.y = col * 0.18;
+        bag.castShadow = true;
+        bag.receiveShadow = true;
+        g.add(bag);
+      }
+    }
+    g.position.set(x, y, z);
+    g.rotation.y = yaw;
+    this.group.add(g);
+
+    this.terrain.boxColliders.push({
+      minX: x - 1.9,
+      maxX: x + 1.9,
+      minY: y,
+      maxY: y + 1.06,
+      minZ: z - 0.65,
+      maxZ: z + 0.65,
+      surface: 'sand',
+      walkableTop: true,
+      vaultable: true
+    });
+  }
+
+  private addRebarAndRuinDetails(cx: number, topY: number, cz: number, spanX: number, spanZ: number): void {
+    const rebarMat = new THREE.MeshStandardMaterial({ color: '#5c3b28', roughness: 0.85, metalness: 0.55 });
+    const toothGeo = new THREE.BoxGeometry(1.1, 0.75, 0.5);
+    const rubbleMat = new THREE.MeshStandardMaterial({
+      map: this.assetLoader.cloneRepeated('terrain_rubble.png', 1, 1),
+      roughness: 0.9,
+      color: '#9c9589'
+    });
+    for (let i = 0; i < 6; i++) {
+      const tx = cx + (i - 2.5) * (spanX / 6.2);
+      const tz = cz + (i % 2 === 0 ? spanZ * 0.48 : -spanZ * 0.48);
+      const tooth = new THREE.Mesh(toothGeo, rubbleMat);
+      tooth.position.set(tx, topY + 0.25 + (i % 3) * 0.22, tz);
+      tooth.castShadow = true;
+      this.group.add(tooth);
+      // Protruding rusted steel rebar rods
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.95, 5), rebarMat);
+      rod.position.set(tx + 0.25, topY + 0.82, tz);
+      rod.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.35;
+      this.group.add(rod);
+    }
+  }
+
+  private addRuinSmokePlume(x: number, y: number, z: number): void {
+    const count = 48;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const h = Math.random() * 24;
+      positions[i * 3] = x + (Math.random() - 0.5) * (1.8 + h * 0.25);
+      positions[i * 3 + 1] = y + h;
+      positions[i * 3 + 2] = z + (Math.random() - 0.5) * (1.8 + h * 0.25);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      map: makeSoftSmokeTexture(),
+      color: '#73777c',
+      size: 6.2,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false
+    });
+    const pts = new THREE.Points(geo, mat);
+    this.group.add(pts);
+    this.ruinSmokePlumes.push({ pts, baseY: y });
+  }
+
+  private addStreetLamp(x: number, z: number, tilt = 0): void {
+    const y = this.terrain.getGroundHeight(x, z);
+    const poleMat = new THREE.MeshStandardMaterial({ color: '#3b3e3d', roughness: 0.72, metalness: 0.55 });
+    const g = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 6.2, 7), poleMat);
+    pole.position.y = 3.1;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.12), poleMat);
+    arm.position.set(0.65, 6.1, 0);
+    g.add(pole, arm);
+    g.position.set(x, y, z);
+    g.rotation.z = tilt;
+    this.group.add(g);
   }
 
   private addLadder(x: number, z: number, minY: number, maxY: number, normalX: number, normalZ: number): void {
@@ -426,13 +616,28 @@ export class MapBuilder {
         this.addLadder(-49.3, 22, wy, wy + 4.28, -1, 0);
         this.foliage.addRooftopWeedPatch(-42, wy + 4.28, 22, 3.2, 24, this.assetLoader);
 
-        // 4. Low vaultable rubble barricades & burned vehicles breaking central avenue sightlines!
+        // 4. Jagged broken parapets, protruding rusted rebar rods, vehicle wrecks, sandbag nests & crater smoke!
+        this.addRebarAndRuinDetails(0, hy + 4.62, -24, 18, 14);
+        this.addRebarAndRuinDetails(42, ey + 4.48, 20, 16, 12);
+        this.addRebarAndRuinDetails(-42, wy + 4.28, 22, 14, 12);
+
+        this.addVehicleWreck(12, 34, 0.35);
+        this.addVehicleWreck(-24, 44, -0.52);
+        this.addVehicleWreck(-6, -48, 1.18);
+
+        this.addSandbagNest(0, 6, 0);
+        this.addSandbagNest(20, -2, -0.35);
+        this.addSandbagNest(-18, -4, 0.85);
+
+        this.addStreetLamp(-10, 12, 0.14);
+        this.addStreetLamp(12, -12, -0.06);
+        this.addStreetLamp(28, 8, 0.22);
+        this.addStreetLamp(-32, -8, -0.18);
+
+        this.addRuinSmokePlume(14, this.terrain.getGroundHeight(14, -2), -2);
+        this.addRuinSmokePlume(-28, this.terrain.getGroundHeight(-28, -38), -38);
+
         for (const [rx, rz, rw, rh, rd, surf, tex] of [
-          [0, 6, 6.2, 1.05, 1.2, 'rubble', 'terrain_rubble.png'],
-          [-18, -4, 1.2, 1.0, 5.8, 'rubble', 'terrain_rubble.png'],
-          [20, -2, 5.4, 1.08, 1.2, 'rubble', 'terrain_rubble.png'],
-          [12, 34, 4.6, 1.22, 2.1, 'rust', 'terrain_rust.png'],
-          [-24, 44, 4.5, 1.22, 2.1, 'rust', 'terrain_rust.png'],
           [-64, -18, 6.0, 1.12, 1.2, 'concrete', 'terrain_concrete.png'],
           [68, -22, 5.8, 1.08, 1.2, 'rubble', 'terrain_rubble.png']
         ] as [number, number, number, number, number, SurfaceType, string][]) {
@@ -706,6 +911,20 @@ export class MapBuilder {
       this.waterfallMist.rotation.y += dt * 0.08;
     }
 
+    for (const plume of this.ruinSmokePlumes) {
+      const pos = plume.pts.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        let py = pos.getY(i) + dt * 1.45;
+        let px = pos.getX(i) + dt * 0.45;
+        if (py > plume.baseY + 24) {
+          py = plume.baseY + Math.random() * 1.5;
+          px -= 24 * (0.45 / 1.45);
+        }
+        pos.setXY(i, px, py);
+      }
+      pos.needsUpdate = true;
+    }
+
     // Ambient soaring birds
     this.birds.forEach((b, i) => {
       const a = elapsedSec * (0.09 + (i % 3) * 0.025) + i * 0.7;
@@ -739,4 +958,18 @@ function makeLabelTexture(text: string): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function makeSoftSmokeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(235,238,240,0.92)');
+  grad.addColorStop(0.42, 'rgba(210,214,218,0.48)');
+  grad.addColorStop(1, 'rgba(195,200,204,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
 }

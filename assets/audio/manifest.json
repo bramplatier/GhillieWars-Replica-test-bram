@@ -58,6 +58,8 @@
     "bipod_deploy.wav",
     "birds_ambient.wav",
     "bolt_cycle.wav",
+    "breath_exhale.wav",
+    "breath_inhale.wav",
     "bullet_whizz.wav",
     "bush_rustle.wav",
     "footstep_grass.wav",
@@ -71,16 +73,19 @@
     "footstep_wood.wav",
     "headshot_confirm.wav",
     "hit_confirm.wav",
+    "pebble_clink.wav",
     "rain_loop.wav",
+    "ribbon_chime.wav",
     "rifle_echo_urban.wav",
     "rifle_shot.wav",
     "rifle_suppressed.wav",
     "scope_click.wav",
+    "smoke_hiss.wav",
     "trinket_find.wav",
     "twig_snap.wav",
     "uav_ping.wav",
     "vault_cloth.wav",
     "waterfall_loop.wav"
   ],
-  "generatedAt": "2026-12-19T11:25:31.292Z"
+  "generatedAt": "2026-12-19T11:42:13.595Z"
 }

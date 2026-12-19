@@ -67,6 +67,51 @@ export function injectVolumetricHeightFog(
   };
 }
 
+const SunShaftsShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uSunScreenPos: { value: new THREE.Vector2(0.5, 0.72) },
+    uIntensity: { value: 0.0 },
+    uSunColor: { value: new THREE.Color('#ffe8bc') }
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uSunScreenPos;
+    uniform float uIntensity;
+    uniform vec3 uSunColor;
+    varying vec2 vUv;
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      if (uIntensity <= 0.002) {
+        gl_FragColor = base;
+        return;
+      }
+      vec2 delta = (vUv - uSunScreenPos) * (0.82 / 10.0);
+      vec2 coord = vUv;
+      float illum = 0.0;
+      float weight = 1.0;
+      for (int i = 0; i < 10; i++) {
+        coord -= delta;
+        vec2 c = clamp(coord, vec2(0.0), vec2(1.0));
+        vec3 s = texture2D(tDiffuse, c).rgb;
+        float luma = dot(s, vec3(0.2126, 0.7152, 0.0722));
+        float bright = smoothstep(0.62, 1.15, luma);
+        illum += bright * weight;
+        weight *= 0.86;
+      }
+      vec3 rays = uSunColor * (illum / 10.0) * uIntensity;
+      gl_FragColor = vec4(base.rgb + rays, base.a);
+    }
+  `
+};
+
 const FilmicGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -125,9 +170,14 @@ export class Engine {
 
   private composer: EffectComposer;
   private bloomPass: UnrealBloomPass;
+  private sunShaftsPass: ShaderPass;
   private gradePass: ShaderPass;
   private smaaPass: SMAAPass;
   private usePostProcessing = true;
+  private currentQuality: GraphicsQuality = 'balanced';
+  private baseShaftIntensity = 0.24;
+  private readonly tmpSunWorld = new THREE.Vector3();
+  private readonly tmpCamDir = new THREE.Vector3();
   private currentMap: MapConfig | null = null;
   private currentTime: TimeOfDay = 'day';
   private currentWeather: WeatherType = 'clear';
@@ -206,11 +256,13 @@ export class Engine {
     this.fillLight.position.set(-90, 62, -85);
     this.scene.add(this.fillLight);
 
-    // High-craft post-processing: Render -> Subtle Bloom -> Filmic Grade -> SMAA -> Output
+    // High-craft post-processing: Render -> Subtle Bloom -> Volumetric Sun Shafts -> Filmic Grade -> SMAA -> Output
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.42, 0.88);
     this.composer.addPass(this.bloomPass);
+    this.sunShaftsPass = new ShaderPass(SunShaftsShader);
+    this.composer.addPass(this.sunShaftsPass);
     this.gradePass = new ShaderPass(FilmicGradeShader);
     this.composer.addPass(this.gradePass);
     this.smaaPass = new SMAAPass(w, h);
@@ -302,26 +354,44 @@ export class Engine {
   };
 
   applyGraphics(quality: GraphicsQuality, shadowsEnabled: boolean): void {
+    this.currentQuality = quality;
     this.shadowsEnabled = shadowsEnabled;
     this.renderer.shadowMap.enabled = shadowsEnabled;
     this.sunLight.castShadow = shadowsEnabled;
     const dpr = window.devicePixelRatio || 1;
+    let frustumD = 96;
     if (quality === 'low') {
       this.renderer.setPixelRatio(1);
       this.sunLight.shadow.mapSize.set(1024, 1024);
       this.usePostProcessing = false;
       this.smaaPass.enabled = false;
+      this.sunShaftsPass.enabled = false;
     } else if (quality === 'balanced') {
       this.renderer.setPixelRatio(Math.min(dpr, 1.25));
       this.sunLight.shadow.mapSize.set(2048, 2048);
       this.usePostProcessing = true;
       this.smaaPass.enabled = true;
-    } else {
+      this.sunShaftsPass.enabled = true;
+    } else if (quality === 'high') {
       this.renderer.setPixelRatio(Math.min(dpr, 2));
       this.sunLight.shadow.mapSize.set(2048, 2048);
       this.usePostProcessing = true;
       this.smaaPass.enabled = true;
+      this.sunShaftsPass.enabled = true;
+    } else {
+      // ULTRA: 4096x4096 shadows with tighter frustum for razor-sharp foliage & ruin shadows!
+      this.renderer.setPixelRatio(Math.min(dpr, 2));
+      this.sunLight.shadow.mapSize.set(4096, 4096);
+      frustumD = 76;
+      this.usePostProcessing = true;
+      this.smaaPass.enabled = true;
+      this.sunShaftsPass.enabled = true;
     }
+    this.sunLight.shadow.camera.left = -frustumD;
+    this.sunLight.shadow.camera.right = frustumD;
+    this.sunLight.shadow.camera.top = frustumD;
+    this.sunLight.shadow.camera.bottom = -frustumD;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
     this.sunLight.shadow.map?.dispose();
     this.sunLight.shadow.map = null;
   }
@@ -543,6 +613,15 @@ export class Engine {
     this.gradePass.uniforms.uTint.value.set(
       nvg ? '#9dffb2' : weather === 'rain' || weather === 'heavy_rain' ? '#dce6ee' : timeOfDay === 'dusk' ? '#fff0de' : '#fffdf8'
     );
+    this.sunShaftsPass.uniforms.uSunColor.value.copy(scatter);
+    this.baseShaftIntensity =
+      nvg || timeOfDay === 'night' || weather === 'heavy_rain' || weather === 'rain'
+        ? 0.0
+        : timeOfDay === 'morning' || timeOfDay === 'dusk'
+          ? 0.36
+          : weather === 'mist'
+            ? 0.32
+            : 0.22;
   }
 
   setNvg(active: boolean): void {
@@ -564,6 +643,24 @@ export class Engine {
 
   render(): void {
     if (this.usePostProcessing) {
+      // Update screen-space volumetric god rays dynamically based on camera-to-sun alignment!
+      if (this.sunShaftsPass.enabled && this.baseShaftIntensity > 0.005) {
+        this.camera.getWorldDirection(this.tmpCamDir);
+        const align = this.tmpCamDir.dot(this.sunDirection);
+        if (align > 0.12) {
+          this.tmpSunWorld.copy(this.camera.position).addScaledVector(this.sunDirection, 800).project(this.camera);
+          const sx = this.tmpSunWorld.x * 0.5 + 0.5;
+          const sy = this.tmpSunWorld.y * 0.5 + 0.5;
+          const qualityScale = this.currentQuality === 'ultra' ? 1.15 : this.currentQuality === 'high' ? 1.0 : 0.78;
+          const fade = Math.min(1, (align - 0.12) / 0.55);
+          this.sunShaftsPass.uniforms.uSunScreenPos.value.set(sx, sy);
+          this.sunShaftsPass.uniforms.uIntensity.value = this.baseShaftIntensity * fade * qualityScale;
+        } else {
+          this.sunShaftsPass.uniforms.uIntensity.value = 0.0;
+        }
+      } else {
+        this.sunShaftsPass.uniforms.uIntensity.value = 0.0;
+      }
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

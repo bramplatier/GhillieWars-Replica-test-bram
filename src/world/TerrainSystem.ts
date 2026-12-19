@@ -218,6 +218,7 @@ export class TerrainSystem {
   readonly logColliders: LogCollider[] = [];
   readonly ladders: LadderVolume[] = [];
   readonly rainWetnessUniform = { value: 0 };
+  readonly timeUniform = { value: 0 };
 
   constructor(map: MapConfig, assetLoader: AssetLoader, fogUniforms?: HeightFogUniforms) {
     this.map = map;
@@ -226,6 +227,10 @@ export class TerrainSystem {
 
   setRainWetness(amount: number): void {
     this.rainWetnessUniform.value = Math.max(0, Math.min(1, amount));
+  }
+
+  update(elapsedSec: number): void {
+    this.timeUniform.value = elapsedSec;
   }
 
   getGroundHeight(x: number, z: number): number {
@@ -656,19 +661,26 @@ export class TerrainSystem {
       shader.uniforms.uTileScale = { value: tileScale };
       shader.uniforms.uWaterLevel = { value: wl };
       shader.uniforms.uRainWetness = this.rainWetnessUniform;
+      shader.uniforms.uTime = this.timeUniform;
 
       shader.vertexShader =
-        `attribute vec4 aSplat;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\n` +
+        `attribute vec4 aSplat;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\nvarying float vTerrainSlope;\n` +
         shader.vertexShader.replace(
           '#include <worldpos_vertex>',
           `#include <worldpos_vertex>
           vSplat = aSplat;
+          vTerrainSlope = 1.0 - abs(normal.y);
           vec4 twp = modelMatrix * vec4(transformed, 1.0);
           vTerrainWorld = twp.xyz;`
         );
 
       shader.fragmentShader =
-        `uniform sampler2D uTex0;\nuniform sampler2D uTex1;\nuniform sampler2D uTex2;\nuniform sampler2D uTex3;\nuniform float uTileScale;\nuniform float uWaterLevel;\nuniform float uRainWetness;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\n` +
+        `uniform sampler2D uTex0;\nuniform sampler2D uTex1;\nuniform sampler2D uTex2;\nuniform sampler2D uTex3;\nuniform float uTileScale;\nuniform float uWaterLevel;\nuniform float uRainWetness;\nuniform float uTime;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\nvarying float vTerrainSlope;\n
+        float pHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+        float pNoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }\n` +
         shader.fragmentShader.replace(
           '#include <map_fragment>',
           `vec2 wuvMacro = vTerrainWorld.xz * uTileScale;
@@ -678,17 +690,33 @@ export class TerrainSystem {
           vec3 c2 = mix(texture2D(uTex2, wuvMacro).rgb, texture2D(uTex2, wuvMicro).rgb, 0.35);
           vec3 c3 = mix(texture2D(uTex3, wuvMacro).rgb, texture2D(uTex3, wuvMicro).rgb, 0.35);
           vec3 splatCol = c0 * vSplat.r + c1 * vSplat.g + c2 * vSplat.b + c3 * vSplat.a;
-          // Wet darkened shoreline + subtle realistic rain sheen (never glossy plastic!)
+          // Wet darkened shoreline + reflective rainwater puddle basins with animated ripple rings!
           float shoreWet = uWaterLevel > -15.0 ? smoothstep(uWaterLevel + 1.25, uWaterLevel + 0.05, vTerrainWorld.y) : 0.0;
+          float puddleN = pNoise(vTerrainWorld.xz * 0.14) * 0.7 + pNoise(vTerrainWorld.xz * 0.36) * 0.3;
+          float flatMask = smoothstep(0.14, 0.03, vTerrainSlope);
+          float puddleMask = smoothstep(0.54, 0.7, puddleN) * uRainWetness * flatMask;
           float totalWet = max(shoreWet, uRainWetness * 0.42);
           splatCol *= mix(1.0, 0.72, totalWet);
+          // Subtle sky reflection + expanding raindrop ripple rings inside puddles
+          if (puddleMask > 0.02) {
+            vec2 rCell = floor(vTerrainWorld.xz * 1.15);
+            vec2 rUv = fract(vTerrainWorld.xz * 1.15) - 0.5;
+            float rSeed = pHash(rCell);
+            float rPhase = fract(uTime * 0.85 + rSeed);
+            float rRing = smoothstep(0.05, 0.0, abs(length(rUv) - rPhase * 0.42)) * (1.0 - rPhase);
+            vec3 skyRefl = vec3(0.46, 0.54, 0.62);
+            splatCol = mix(splatCol, skyRefl, puddleMask * 0.42) + vec3(0.18, 0.22, 0.26) * rRing * puddleMask;
+          }
           diffuseColor.rgb *= splatCol;`
         ).replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
           float wetR = uWaterLevel > -15.0 ? smoothstep(uWaterLevel + 1.25, uWaterLevel + 0.05, vTerrainWorld.y) : 0.0;
+          float rPudN = pNoise(vTerrainWorld.xz * 0.14) * 0.7 + pNoise(vTerrainWorld.xz * 0.36) * 0.3;
+          float rPud = smoothstep(0.54, 0.7, rPudN) * uRainWetness * smoothstep(0.14, 0.03, vTerrainSlope);
           float totalWetR = max(wetR * 0.85, uRainWetness * 0.58);
-          roughnessFactor = mix(roughnessFactor, 0.36, totalWetR);`
+          roughnessFactor = mix(roughnessFactor, 0.38, totalWetR);
+          roughnessFactor = mix(roughnessFactor, 0.04, rPud);`
         );
     };
 

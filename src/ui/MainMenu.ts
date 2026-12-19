@@ -428,10 +428,10 @@ export class MainMenu {
           <input type="text" id="set-name" value="${s.playerName}" maxlength="20" />
         </div>
         <div class="form-row">
-          <span>Graphics Quality (Bloom on Balanced/High)</span>
+          <span>Graphics Quality (Bloom + God Rays)</span>
           <select id="set-gfx">
-            ${(['low', 'balanced', 'high'] as GraphicsQuality[])
-              .map((q) => `<option value="${q}" ${s.graphicsQuality === q ? 'selected' : ''}>${q.toUpperCase()}</option>`)
+            ${(['low', 'balanced', 'high', 'ultra'] as GraphicsQuality[])
+              .map((q) => `<option value="${q}" ${s.graphicsQuality === q ? 'selected' : ''}>${q.toUpperCase()}${q === 'ultra' ? ' (4K Shadows)' : ''}</option>`)
               .join('')}
           </select>
         </div>
@@ -470,6 +470,10 @@ export class MainMenu {
         <div class="form-row">
           <span>Push-to-Talk Voice Chat [U] (Optional Mic)</span>
           <input type="checkbox" id="set-voice" ${s.voiceEnabled ? 'checked' : ''} />
+        </div>
+        <div class="form-row">
+          <span>Cinematic Bullet-Cam (Solo Headshots / 90m+)</span>
+          <input type="checkbox" id="set-killcam" ${s.killCamEnabled !== false ? 'checked' : ''} />
         </div>
       </div>
     `;
@@ -703,6 +707,10 @@ export class MainMenu {
     });
     this.el.querySelector('#set-voice')?.addEventListener('change', (e) => {
       this.storage.profile.settings.voiceEnabled = (e.target as HTMLInputElement).checked;
+      applySet();
+    });
+    this.el.querySelector('#set-killcam')?.addEventListener('change', (e) => {
+      this.storage.profile.settings.killCamEnabled = (e.target as HTMLInputElement).checked;
       applySet();
     });
   }

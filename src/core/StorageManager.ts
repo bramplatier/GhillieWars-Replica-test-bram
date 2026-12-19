@@ -68,7 +68,8 @@ export function createDefaultSettings(): GameSettings {
     sandboxUnlockAll: true, // Fair play out of the box — matches original level playing field!
     playerName: 'GhostSniper',
     serverUrl: `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
-    voiceEnabled: false
+    voiceEnabled: false,
+    killCamEnabled: true
   };
 }
 

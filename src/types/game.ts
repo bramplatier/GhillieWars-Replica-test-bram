@@ -96,7 +96,7 @@ export type TeamId = 0 | 1 | 2; // 0 = FFA, 1 = Alpha (green), 2 = Bravo (amber/
 
 export type ReticleStyle = 'mildot' | 'bdc' | 'nvg';
 
-export type GraphicsQuality = 'low' | 'balanced' | 'high';
+export type GraphicsQuality = 'low' | 'balanced' | 'high' | 'ultra';
 
 export interface Vec3 {
   x: number;
@@ -342,6 +342,7 @@ export interface GameSettings {
   playerName: string;
   serverUrl: string;
   voiceEnabled?: boolean;
+  killCamEnabled?: boolean;
 }
 
 export interface CareerProfile {
@@ -490,5 +491,10 @@ export interface HudSnapshot {
   chatMessages: ChatMessage[];
   pttActive: boolean;
   reconnecting: boolean;
+  smokeCount: number;
+  decoyCooldown: number;
+  activeRibbon: { title: string; subtitle: string } | null;
+  acousticCues: { bearingDeg: number; strength: number }[];
+  bulletCamActive: boolean;
   fps: number;
 }
