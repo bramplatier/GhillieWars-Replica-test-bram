@@ -6,6 +6,7 @@ import { getMapConfig } from './core/ConfigData';
 import { Engine } from './core/Engine';
 import { InputManager } from './core/InputManager';
 import { StorageManager } from './core/StorageManager';
+import { VoiceChatManager } from './core/VoiceChatManager';
 import { GhillieCharacter } from './entities/GhillieCharacter';
 import { MatchManager } from './modes/MatchManager';
 import { MultiplayerClient } from './modes/MultiplayerClient';
@@ -15,7 +16,7 @@ import { OpticsOverlay } from './ui/OpticsOverlay';
 import { QuickCamoOverlay } from './ui/QuickCamoOverlay';
 import { TacticalHUD } from './ui/TacticalHUD';
 import { TacticalMapOverlay } from './ui/TacticalMapOverlay';
-import type { MatchConfig, MatchSummary } from './types/game';
+import type { MapId, MatchConfig, MatchSummary, RoundVoteState } from './types/game';
 import { FoliageSystem } from './world/FoliageSystem';
 import { MapBuilder } from './world/MapBuilder';
 import { TerrainSystem } from './world/TerrainSystem';
@@ -29,6 +30,7 @@ class GhillieWarsApp {
   private readonly storage: StorageManager;
   private readonly assetLoader: AssetLoader;
   private readonly mp: MultiplayerClient;
+  private readonly voice: VoiceChatManager;
   private readonly uiRoot: HTMLElement;
   private readonly optics: OpticsOverlay;
   private readonly hud: TacticalHUD;
@@ -42,8 +44,13 @@ class GhillieWarsApp {
   private match: MatchManager | null = null;
   private state: AppState = 'menu';
   private paused = false;
+  private scoreboardOpen = false;
+  private chatOpen = false;
+  private activeVote: RoundVoteState | null = null;
   private pauseEl: HTMLDivElement;
   private summaryEl: HTMLDivElement;
+  private scoreboardEl: HTMLDivElement;
+  private chatInputEl: HTMLInputElement;
   private lastTime = performance.now();
   private elapsedSec = 0;
 
@@ -59,6 +66,7 @@ class GhillieWarsApp {
     this.audio = new AudioManager();
     this.storage = new StorageManager();
     this.mp = new MultiplayerClient();
+    this.voice = new VoiceChatManager(this.mp);
 
     this.optics = new OpticsOverlay(opticsCanvas);
     this.hud = new TacticalHUD(this.uiRoot);
@@ -86,6 +94,48 @@ class GhillieWarsApp {
     this.summaryEl.className = 'modal-backdrop';
     this.summaryEl.style.display = 'none';
     this.uiRoot.appendChild(this.summaryEl);
+
+    this.scoreboardEl = document.createElement('div');
+    this.scoreboardEl.className = 'modal-backdrop';
+    this.scoreboardEl.style.display = 'none';
+    this.uiRoot.appendChild(this.scoreboardEl);
+
+    this.chatInputEl = document.createElement('input');
+    this.chatInputEl.type = 'text';
+    this.chatInputEl.maxLength = 140;
+    this.chatInputEl.placeholder = 'Say something to the lobby... (Enter to send, Esc to cancel)';
+    this.chatInputEl.style.cssText = 'position:fixed;bottom:112px;left:20px;width:320px;display:none;z-index:40;background:rgba(12,16,13,0.92);border:1px solid var(--khaki);color:var(--cream);padding:6px 10px;border-radius:4px;font-size:12px;';
+    this.uiRoot.appendChild(this.chatInputEl);
+    this.chatInputEl.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        this.match?.sendChatMessage(this.chatInputEl.value);
+        this.closeChat();
+      } else if (e.key === 'Escape') {
+        this.closeChat();
+      }
+    });
+
+    // Live 5-Player Map Voting & Auto-Reconnect events
+    this.mp.on('round_over', (msg) => {
+      this.activeVote = (msg.voteState as RoundVoteState | undefined) ?? null;
+      if (this.state === 'playing' && this.activeVote) this.renderVoteModal();
+    });
+    this.mp.on('vote_update', (msg) => {
+      this.activeVote = (msg.voteState as RoundVoteState | undefined) ?? null;
+      if (this.state === 'playing' && this.activeVote) this.renderVoteModal();
+    });
+    this.mp.on('disconnected', () => {
+      if (this.state === 'playing' && this.match?.config.isMultiplayer) {
+        this.showToast('Connection lost — attempting reconnect...');
+        window.setTimeout(async () => {
+          if (!this.mp.connected && this.state === 'playing') {
+            const ok = await this.mp.connectSmart(this.storage.profile.settings.serverUrl);
+            if (ok) this.mp.reconnectWithStoredToken();
+          }
+        }, 2500);
+      }
+    });
 
     // Click game canvas to lock pointer during active play
     gameCanvas.addEventListener('click', () => {
@@ -159,15 +209,96 @@ class GhillieWarsApp {
     this.engine.applyGraphics(s.graphicsQuality, s.shadowsEnabled);
     this.audio.setVolume(s.masterVolume);
     document.body.classList.toggle('bullseye-cursor', s.bullseyeCursor);
+    if (s.voiceEnabled && !this.voice.enabled) {
+      this.voice.enable().catch(() => {});
+    } else if (!s.voiceEnabled && this.voice.enabled) {
+      this.voice.disable();
+    }
   }
 
   private isOverlayOpen(): boolean {
     return (
       this.paused ||
+      this.scoreboardOpen ||
+      this.chatOpen ||
       this.mapOverlay.isVisible() ||
       this.quickCamo.isVisible() ||
       this.summaryEl.style.display === 'flex'
     );
+  }
+
+  private closeChat(): void {
+    this.chatOpen = false;
+    this.chatInputEl.value = '';
+    this.chatInputEl.style.display = 'none';
+    if (this.state === 'playing' && !this.isOverlayOpen()) this.input.requestPointerLock();
+  }
+
+  private renderScoreboard(): void {
+    if (!this.match) return;
+    const snap = this.match.getHudSnapshot();
+    this.scoreboardEl.innerHTML = `
+      <div class="modal-box" style="width:560px;">
+        <div class="panel-title"><span>${snap.mapName} · ${snap.mode.replace('_', ' ').toUpperCase()}</span><span class="badge">${snap.weather.replace('_', ' ')}</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${snap.scoreboard
+            .map(
+              (r) => `<div class="card ${r.isLocal ? 'selected' : ''}" style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;">
+                <div>
+                  <strong>${r.name}</strong>
+                  ${r.isBot ? '<span class="badge">BOT</span>' : ''}
+                  ${r.team === 1 ? '<span class="badge" style="color:#6ec477">ALPHA</span>' : r.team === 2 ? '<span class="badge" style="color:#e0684f">BRAVO</span>' : ''}
+                  ${r.role !== 'none' ? `<span class="badge">${r.role.toUpperCase()}</span>` : ''}
+                  ${r.disconnected ? '<span class="badge" style="color:#e09b38">DC</span>' : ''}
+                </div>
+                <div style="font-family:var(--mono);font-size:12px;">
+                  <span style="color:${r.alive ? '#6ec477' : '#d94e34'};margin-right:10px;">${r.alive ? 'ALIVE' : 'OUT'}</span>
+                  <span>${r.kills}K / ${r.deaths}D${r.roundWins > 0 ? ` · ${r.roundWins}W` : ''}</span>
+                </div>
+              </div>`
+            )
+            .join('')}
+        </div>
+        <p style="text-align:center;font-size:11px;color:var(--muted);margin:12px 0 0;">Press [F1] or [ESC] to close</p>
+      </div>
+    `;
+  }
+
+  private renderVoteModal(): void {
+    const vs = this.activeVote;
+    if (!vs) return;
+    document.exitPointerLock?.();
+    this.summaryEl.style.display = 'flex';
+    this.summaryEl.innerHTML = `
+      <div class="modal-box" style="width:520px;text-align:center;">
+        <div class="badge" style="margin-bottom:8px;">ROUND ${vs.roundNumber} COMPLETE</div>
+        <h2 style="margin:4px 0 12px;color:#6ec477;">WINNER: ${vs.winnerName ?? '—'}</h2>
+        <div style="font-size:12px;color:var(--khaki);margin-bottom:8px;letter-spacing:1px;">VOTE NEXT MAP (5-PLAYER LOBBY)</div>
+        <div class="grid-3" style="margin-bottom:16px;">
+          ${vs.candidates
+            .map(
+              (mId) => `<div class="card ${vs.votes[this.mp.clientId] === mId ? 'selected' : ''}" data-vote-map="${mId}" style="cursor:pointer;">
+                <h4>${getMapConfig(mId).name}</h4>
+                <p style="color:var(--khaki);font-weight:700;">${vs.counts[mId] ?? 0} vote(s)</p>
+              </div>`
+            )
+            .join('')}
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;">
+          ${this.mp.isHost ? `<button class="menu-btn primary" id="vote-next" style="width:auto;padding:10px 22px;">Start Next Round</button>` : `<span class="badge">Waiting for Host...</span>`}
+          <button class="menu-btn" id="vote-menu" style="width:auto;padding:10px 22px;">Main Menu</button>
+        </div>
+      </div>
+    `;
+    this.summaryEl.querySelectorAll('[data-vote-map]').forEach((el) =>
+      el.addEventListener('click', () => {
+        this.mp.voteMap(el.getAttribute('data-vote-map') as MapId);
+      })
+    );
+    this.summaryEl.querySelector('#vote-next')?.addEventListener('click', () => {
+      this.mp.nextRound();
+    });
+    this.summaryEl.querySelector('#vote-menu')?.addEventListener('click', () => this.returnToMenu());
   }
 
   private openCustomize(): void {
@@ -185,8 +316,13 @@ class GhillieWarsApp {
       this.match = null;
     }
     this.paused = false;
+    this.scoreboardOpen = false;
+    this.chatOpen = false;
+    this.activeVote = null;
     this.pauseEl.style.display = 'none';
     this.summaryEl.style.display = 'none';
+    this.scoreboardEl.style.display = 'none';
+    this.chatInputEl.style.display = 'none';
     this.mapOverlay.hide();
     this.quickCamo.close();
     this.customize.close();
@@ -213,14 +349,22 @@ class GhillieWarsApp {
     this.mainMenu.setVisible(false);
     this.customize.close();
     this.summaryEl.style.display = 'none';
+    this.scoreboardEl.style.display = 'none';
+    this.scoreboardOpen = false;
+    this.activeVote = null;
     this.pauseEl.style.display = 'none';
     this.paused = false;
+    this.closeChat();
 
     this.match = new MatchManager(this.engine, this.assetLoader, this.audio, this.storage, cfg, {
       onMatchEnd: (summary) => this.showMatchSummary(summary),
       onTrinketToast: (name) => this.showToast(`TRINKET DISCOVERED: ${name} (+150 XP)`),
       mp: cfg.isMultiplayer ? this.mp : null
     });
+
+    if (cfg.isMultiplayer && this.voice.enabled && this.mp.currentRoom) {
+      this.voice.connectToPeers(this.mp.currentRoom.roster.map((r) => r.id)).catch(() => {});
+    }
 
     this.state = 'playing';
     this.hud.setVisible(true);
@@ -322,35 +466,63 @@ class GhillieWarsApp {
       this.customize.update(dt, this.engine.camera);
       this.engine.render();
     } else if (this.state === 'playing' && this.match) {
-      // Global in-match toggle keys
-      if (this.input.wasPressed('KeyH')) {
-        this.storage.profile.settings.showHud = !this.storage.profile.settings.showHud;
-        this.storage.save();
-      }
-      if (this.input.wasPressed('KeyM') && !this.paused && !this.quickCamo.isVisible()) {
-        this.mapOverlay.toggle(this.match);
-        if (this.mapOverlay.isVisible()) document.exitPointerLock?.();
-        else this.input.requestPointerLock();
-      }
-      if ((this.input.wasPressed('Tab') || this.input.wasPressed('KeyG')) && !this.paused && !this.mapOverlay.isVisible()) {
-        if (this.quickCamo.isVisible()) {
-          this.quickCamo.close();
-        } else {
-          document.exitPointerLock?.();
-          this.quickCamo.open(
-            this.match.player.camoLoadout,
-            this.match.player.concealment.surface,
-            Math.round(this.match.player.concealment.total * 100)
-          );
+      // Global in-match toggle keys (skip while typing in chat!)
+      if (!this.chatOpen) {
+        if (this.input.wasPressed('KeyH')) {
+          this.storage.profile.settings.showHud = !this.storage.profile.settings.showHud;
+          this.storage.save();
         }
-      }
-      if (this.input.wasPressed('Escape')) {
-        if (this.quickCamo.isVisible()) this.quickCamo.close();
-        else if (this.mapOverlay.isVisible()) {
-          this.mapOverlay.hide();
-          this.input.requestPointerLock();
-        } else if (this.match.phase !== 'killcam' && this.summaryEl.style.display !== 'flex') {
-          this.togglePause();
+        if (this.input.wasPressed('F1')) {
+          this.scoreboardOpen = !this.scoreboardOpen;
+          this.scoreboardEl.style.display = this.scoreboardOpen ? 'flex' : 'none';
+          if (this.scoreboardOpen) {
+            document.exitPointerLock?.();
+            this.renderScoreboard();
+          } else {
+            this.input.requestPointerLock();
+          }
+        }
+        if (this.input.wasPressed('Enter') && !this.paused && !this.quickCamo.isVisible() && !this.mapOverlay.isVisible()) {
+          this.chatOpen = true;
+          this.chatInputEl.style.display = 'block';
+          document.exitPointerLock?.();
+          this.chatInputEl.focus();
+        }
+        if (this.input.wasPressed('KeyM') && !this.paused && !this.quickCamo.isVisible()) {
+          this.mapOverlay.toggle(this.match);
+          if (this.mapOverlay.isVisible()) document.exitPointerLock?.();
+          else this.input.requestPointerLock();
+        }
+        if ((this.input.wasPressed('Tab') || this.input.wasPressed('KeyG')) && !this.paused && !this.mapOverlay.isVisible()) {
+          if (this.quickCamo.isVisible()) {
+            this.quickCamo.close();
+          } else {
+            document.exitPointerLock?.();
+            this.quickCamo.open(
+              this.match.player.camoLoadout,
+              this.match.player.concealment.surface,
+              Math.round(this.match.player.concealment.total * 100)
+            );
+          }
+        }
+        // Push-to-Talk Voice Chat (hold U)
+        if (this.voice.enabled) {
+          const ptt = this.input.isDown('KeyU');
+          this.voice.setTransmit(ptt);
+          this.match.setPttActive(ptt);
+        }
+        if (this.input.wasPressed('Escape')) {
+          if (this.scoreboardOpen) {
+            this.scoreboardOpen = false;
+            this.scoreboardEl.style.display = 'none';
+            this.input.requestPointerLock();
+          } else if (this.quickCamo.isVisible()) this.quickCamo.close();
+          else if (this.mapOverlay.isVisible()) {
+            this.mapOverlay.hide();
+            this.input.requestPointerLock();
+          } else if (this.match.phase !== 'killcam' && this.summaryEl.style.display !== 'flex') {
+            this.togglePause();
+          }
         }
       }
 

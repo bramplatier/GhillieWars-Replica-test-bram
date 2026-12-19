@@ -6,7 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { GraphicsQuality, MapConfig, TimeOfDay } from '../types/game';
+import type { GraphicsQuality, MapConfig, TimeOfDay, WeatherType } from '../types/game';
 
 export interface HeightFogUniforms {
   uFogHeight: { value: number };
@@ -130,6 +130,7 @@ export class Engine {
   private usePostProcessing = true;
   private currentMap: MapConfig | null = null;
   private currentTime: TimeOfDay = 'day';
+  private currentWeather: WeatherType = 'clear';
   private nvgActive = false;
   private shadowsEnabled = true;
   private shadowTarget = new THREE.Object3D();
@@ -325,9 +326,10 @@ export class Engine {
     this.sunLight.shadow.map = null;
   }
 
-  applyAtmosphere(map: MapConfig, timeOfDay: TimeOfDay, nvg: boolean): void {
+  applyAtmosphere(map: MapConfig, timeOfDay: TimeOfDay, nvg: boolean, weather: WeatherType = 'clear'): void {
     this.currentMap = map;
     this.currentTime = timeOfDay;
+    this.currentWeather = weather;
     this.nvgActive = nvg;
 
     let fogColor = new THREE.Color(map.fogColor);
@@ -361,7 +363,24 @@ export class Engine {
       scatter.set('#eef6ff');
     }
 
-    if (timeOfDay === 'dusk') {
+    if (timeOfDay === 'morning') {
+      elevDeg = 14;
+      azimDeg = 72;
+      turbidity = 6.2;
+      rayleigh = 2.4;
+      fogColor.set('#cfd7d6');
+      fogDensity = map.fogDensity * 1.55;
+      sunColor.set('#ffe2ba');
+      sunIntensity = 2.15;
+      hemiIntensity = 0.96;
+      ambIntensity = 0.44;
+      fillIntensity = 0.48;
+      exposure = 0.86;
+      cloudDensity = 0.56;
+      cloudColor.set('#fff2de');
+      cloudShadow.set('#8f9daa');
+      scatter.set('#ffd9a0');
+    } else if (timeOfDay === 'dusk') {
       elevDeg = 7;
       azimDeg = -65;
       turbidity = 9.0;
@@ -410,6 +429,47 @@ export class Engine {
       cloudColor.set('#2b3b50');
       cloudShadow.set('#0e1622');
       scatter.set('#2a3e58');
+    }
+
+    // Weather atmosphere overrides (gameplay-coupled fog/rain/mist/snow!)
+    if (weather === 'overcast') {
+      turbidity = Math.max(turbidity, 10.5);
+      cloudDensity = Math.max(cloudDensity, 0.82);
+      sunIntensity *= 0.68;
+      hemiIntensity *= 1.08;
+      fogDensity *= 1.18;
+      fogColor.lerp(new THREE.Color('#c2c6c4'), 0.45);
+    } else if (weather === 'mist') {
+      fogDensity = Math.max(fogDensity * 2.55, 0.0092);
+      sunIntensity *= 0.72;
+      cloudDensity = Math.max(cloudDensity, 0.72);
+      fogColor.lerp(new THREE.Color('#cbd5d4'), 0.65);
+    } else if (weather === 'rain') {
+      turbidity = 12;
+      cloudDensity = 0.9;
+      sunIntensity *= 0.52;
+      hemiIntensity *= 0.95;
+      fogDensity = Math.max(fogDensity * 1.85, 0.0068);
+      fogColor.lerp(new THREE.Color('#7f8a91'), 0.62);
+      cloudColor.set('#aeb5b8');
+      cloudShadow.set('#4c555c');
+      exposure = Math.max(exposure, 0.92);
+    } else if (weather === 'heavy_rain') {
+      turbidity = 14;
+      cloudDensity = 0.96;
+      sunIntensity *= 0.36;
+      hemiIntensity *= 0.82;
+      fogDensity = Math.max(fogDensity * 2.75, 0.0102);
+      fogColor.lerp(new THREE.Color('#5f6b73'), 0.78);
+      cloudColor.set('#7d878e');
+      cloudShadow.set('#30383e');
+      exposure = Math.max(exposure, 0.98);
+    } else if (weather === 'snow') {
+      turbidity = 4.5;
+      cloudDensity = 0.84;
+      sunIntensity *= 0.78;
+      fogDensity = Math.max(fogDensity * 1.9, 0.0072);
+      fogColor.lerp(new THREE.Color('#dce4ec'), 0.6);
     }
 
     if (nvg) {
@@ -473,19 +533,21 @@ export class Engine {
     this.renderer.toneMappingExposure = exposure;
 
     this.heightFogUniforms.uFogHeight.value = map.waterLevel > -15 ? map.waterLevel + 3.5 : 1.5;
-    this.heightFogUniforms.uFogFalloff.value = map.id === 'forest_ravine' ? 0.085 : 0.055;
-    this.heightFogUniforms.uFogStrength.value = map.id === 'forest_ravine' ? 0.88 : 0.62;
+    this.heightFogUniforms.uFogFalloff.value =
+      weather === 'mist' || timeOfDay === 'morning' ? 0.042 : map.id === 'forest_ravine' ? 0.085 : 0.055;
+    this.heightFogUniforms.uFogStrength.value =
+      weather === 'mist' ? 0.96 : weather === 'heavy_rain' ? 0.92 : map.id === 'forest_ravine' ? 0.88 : 0.62;
     this.heightFogUniforms.uSunDir.value.copy(this.sunDirection);
     this.heightFogUniforms.uSunScatter.value.copy(scatter);
 
     this.gradePass.uniforms.uTint.value.set(
-      nvg ? '#9dffb2' : timeOfDay === 'dusk' ? '#fff0de' : '#fffdf8'
+      nvg ? '#9dffb2' : weather === 'rain' || weather === 'heavy_rain' ? '#dce6ee' : timeOfDay === 'dusk' ? '#fff0de' : '#fffdf8'
     );
   }
 
   setNvg(active: boolean): void {
     if (this.nvgActive === active || !this.currentMap) return;
-    this.applyAtmosphere(this.currentMap, this.currentTime, active);
+    this.applyAtmosphere(this.currentMap, this.currentTime, active, this.currentWeather);
   }
 
   updateAtmosphereTime(elapsedSec: number): void {

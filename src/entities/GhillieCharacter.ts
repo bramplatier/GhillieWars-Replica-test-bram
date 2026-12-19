@@ -212,13 +212,14 @@ export class GhillieCharacter {
     this.hasHoneycomb = hasHoneycombCover;
     this.lastRifleArgs = { rifleId, attachments: [...attachments], finishId };
     const preset = getCamoPreset(this.lastBodyCamo);
+    const wrapColor = new THREE.Color(preset.primaryColor).lerp(new THREE.Color(preset.accentColor), 0.38).getStyle();
     this.rifle.build(
       rifleId,
       attachments,
       finishId,
       hasHoneycombCover,
       preset.tuftTexture,
-      preset.style === 'ghillie' ? '#d8d4c4' : preset.accentColor
+      wrapColor
     );
   }
 
@@ -227,13 +228,14 @@ export class GhillieCharacter {
     const zones: CamoZone[] = ['head', 'body', 'hands', 'legs', 'feet'];
     for (const z of zones) this.applyZoneCamo(z, loadout[z]);
     const preset = getCamoPreset(loadout.body);
+    const wrapColor = new THREE.Color(preset.primaryColor).lerp(new THREE.Color(preset.accentColor), 0.38).getStyle();
     this.rifle.build(
       this.lastRifleArgs.rifleId,
       this.lastRifleArgs.attachments,
       this.lastRifleArgs.finishId,
       this.hasHoneycomb,
       preset.tuftTexture,
-      preset.style === 'ghillie' ? '#d8d4c4' : preset.accentColor
+      wrapColor
     );
   }
 
@@ -266,27 +268,35 @@ export class GhillieCharacter {
     // True color-matched ghillie foliage cards (eliminates pale grey-white outer strips!)
     const cardTint =
       preset.id === 'forest_dirt'
-        ? new THREE.Color('#6b4f34')
-        : preset.id === 'rust'
-          ? new THREE.Color('#7a442a')
-          : preset.id === 'stone'
-            ? new THREE.Color('#5a5f61')
-            : preset.id === 'concrete'
-              ? new THREE.Color('#807d74')
-              : preset.id === 'sand'
-                ? new THREE.Color('#c2ac82')
-                : preset.style === 'ghillie'
-                  ? new THREE.Color(preset.primaryColor).lerp(new THREE.Color('#dcd8ca'), 0.35)
-                  : new THREE.Color(preset.primaryColor);
+        ? new THREE.Color('#9a7d5c')
+        : preset.id === 'mud_bark'
+          ? new THREE.Color('#a48e74')
+          : preset.id === 'bramble_brush'
+            ? new THREE.Color('#b6c49a')
+            : preset.id === 'autumn_leaves'
+              ? new THREE.Color('#d8b88c')
+              : preset.id === 'urban_rubble'
+                ? new THREE.Color('#c8c2ba')
+                : preset.id === 'rust'
+                  ? new THREE.Color('#b46b46')
+                  : preset.id === 'stone'
+                    ? new THREE.Color('#969ca0')
+                    : preset.id === 'concrete'
+                      ? new THREE.Color('#b8b4aa')
+                      : preset.id === 'sand'
+                        ? new THREE.Color('#d8c49e')
+                        : preset.style === 'ghillie'
+                          ? new THREE.Color('#e8e4d8')
+                          : new THREE.Color(preset.primaryColor).lerp(new THREE.Color('#ffffff'), 0.25);
 
     const alphaMat = new THREE.MeshStandardMaterial({
       map: tuftTex,
       color: cardTint,
       alphaTest: 0.28,
       side: THREE.DoubleSide,
-      roughness: 0.92,
-      emissive: new THREE.Color(preset.primaryColor),
-      emissiveIntensity: 0.04
+      roughness: 0.9,
+      emissive: new THREE.Color(preset.accentColor),
+      emissiveIntensity: 0.14
     });
 
     const strandMat = new THREE.MeshStandardMaterial({
@@ -385,19 +395,21 @@ export class GhillieCharacter {
     pitchRad: number,
     onLadder: boolean,
     boltProgress: number,
-    alive: boolean
+    alive: boolean,
+    rollAngleRad = 0
   ): void {
     this.currentStance = stance;
     this.isAlive = alive;
     this.breathClock += dt * 1.45;
     this.rifle.update(dt, boltProgress);
 
-    const targetBlend = stance === 'prone' ? 2 : stance === 'crouch' ? 1 : 0;
-    this.stanceBlend += (targetBlend - this.stanceBlend) * Math.min(1, dt * 8.5);
+    const targetBlend = stance === 'prone' ? 2 : stance === 'kneel' ? 1.38 : stance === 'crouch' ? 1 : 0;
+    this.stanceBlend += (targetBlend - this.stanceBlend) * Math.min(1, dt * 9.0);
 
     if (!alive) {
       this.deadTilt = Math.min(1, this.deadTilt + dt * 3.5);
       this.bodyPivot.rotation.x = this.deadTilt * (-Math.PI * 0.48);
+      this.bodyPivot.rotation.z = 0;
       this.bodyPivot.position.y = Math.max(0.14, 0.22 - this.deadTilt * 0.08);
       return;
     } else {
@@ -405,17 +417,19 @@ export class GhillieCharacter {
     }
 
     if (moveSpeed > 0.2) {
-      const rate = stance === 'prone' ? 4.4 : stance === 'crouch' ? 6.6 : 9.0;
+      const rate = stance === 'prone' ? 4.4 : stance === 'kneel' ? 5.6 : stance === 'crouch' ? 6.6 : 9.0;
       this.walkCycle += dt * rate * Math.min(1.5, moveSpeed / 2.2);
     }
     const swing = Math.min(1, moveSpeed / 2.0) * Math.sin(this.walkCycle);
     const breath = Math.sin(this.breathClock) * 0.012;
 
     const crouchT = Math.min(1, this.stanceBlend);
-    const proneT = Math.max(0, this.stanceBlend - 1);
+    const kneelT = Math.max(0, Math.min(0.42, this.stanceBlend - 1)) / 0.42 * (stance === 'kneel' ? 1 : 0);
+    const proneT = stance === 'kneel' ? 0 : Math.max(0, this.stanceBlend - 1);
 
-    this.bodyPivot.rotation.x = proneT * (-Math.PI * 0.48);
-    this.bodyPivot.position.y = -crouchT * 0.34 + proneT * 0.56 + breath;
+    this.bodyPivot.rotation.x = proneT * (-Math.PI * 0.48) - kneelT * 0.08;
+    this.bodyPivot.rotation.z = rollAngleRad;
+    this.bodyPivot.position.y = -crouchT * 0.34 - kneelT * 0.16 + proneT * 0.56 + breath;
     this.bodyPivot.position.z = proneT * 0.56;
 
     this.headGroup.rotation.x = proneT * (Math.PI * 0.42) + THREE.MathUtils.clamp(pitchRad * 0.5, -0.5, 0.5);
@@ -482,6 +496,13 @@ export class GhillieCharacter {
         { part: 'limb', center: { x: p.x - fx * 0.55, y: p.y + 0.22, z: p.z - fz * 0.55 }, radius: 0.32 }
       ];
     }
+    if (this.currentStance === 'kneel') {
+      return [
+        { part: 'head', center: { x: p.x, y: p.y + 0.92, z: p.z }, radius: 0.24 },
+        { part: 'torso', center: { x: p.x, y: p.y + 0.58, z: p.z }, radius: 0.34 },
+        { part: 'limb', center: { x: p.x, y: p.y + 0.26, z: p.z }, radius: 0.3 }
+      ];
+    }
     if (this.currentStance === 'crouch') {
       return [
         { part: 'head', center: { x: p.x, y: p.y + 1.12, z: p.z }, radius: 0.24 },
@@ -502,6 +523,9 @@ export class GhillieCharacter {
     const fz = -Math.cos(yaw);
     if (this.currentStance === 'prone') {
       return out.set(this.root.position.x + fx * 0.5, this.root.position.y + 0.44, this.root.position.z + fz * 0.5);
+    }
+    if (this.currentStance === 'kneel') {
+      return out.set(this.root.position.x, this.root.position.y + 0.92, this.root.position.z);
     }
     if (this.currentStance === 'crouch') {
       return out.set(this.root.position.x, this.root.position.y + 1.14, this.root.position.z);

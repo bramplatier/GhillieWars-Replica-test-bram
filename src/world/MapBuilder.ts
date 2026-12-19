@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import type { AssetLoader } from '../core/AssetLoader';
-import type { MapConfig, SurfaceType } from '../types/game';
+import type { MapConfig, SurfaceType, WeatherType } from '../types/game';
 import type { FoliageSystem } from './FoliageSystem';
 import type { TerrainSystem } from './TerrainSystem';
 
@@ -37,9 +37,11 @@ export class MapBuilder {
   };
   private water: Water | null = null;
   private snowParticles: THREE.Points | null = null;
+  private rainLines: THREE.LineSegments | null = null;
   private waterfallMist: THREE.Points | null = null;
   private dustMotes: THREE.Points | null = null;
   private birds: THREE.Mesh[] = [];
+  private readonly weather: WeatherType;
 
   constructor(
     private readonly terrain: TerrainSystem,
@@ -47,12 +49,15 @@ export class MapBuilder {
     private readonly map: MapConfig,
     private readonly assetLoader: AssetLoader,
     discoveredTrinkets: string[],
-    private readonly sunDirection = new THREE.Vector3(0.55, 0.62, 0.45)
+    private readonly sunDirection = new THREE.Vector3(0.55, 0.62, 0.45),
+    weather: WeatherType = 'clear'
   ) {
+    this.weather = weather;
     this.buildWaterPlane();
     this.buildMapLandmarks();
     this.buildTrinkets(discoveredTrinkets);
-    if (map.hasSnowfall) this.buildSnowfall();
+    if (map.hasSnowfall || weather === 'snow') this.buildSnowfall();
+    else if (weather === 'rain' || weather === 'heavy_rain') this.buildRainStreaks(weather === 'heavy_rain');
     else this.buildSunlitMotes();
     if (map.id === 'meadows' || map.id === 'forest_ravine' || map.id === 'coast_dunes') {
       this.buildAmbientBirds();
@@ -91,17 +96,62 @@ export class MapBuilder {
     mesh.receiveShadow = true;
     this.group.add(mesh);
 
-    this.terrain.boxColliders.push({
-      minX: x - w / 2,
-      maxX: x + w / 2,
-      minY: yCenter - h / 2,
-      maxY: yCenter + h / 2,
-      minZ: z - d / 2,
-      maxZ: z + d / 2,
-      surface,
-      walkableTop
-    });
-    return mesh;
+        this.terrain.boxColliders.push({
+          minX: x - w / 2,
+          maxX: x + w / 2,
+          minY: yCenter - h / 2,
+          maxY: yCenter + h / 2,
+          minZ: z - d / 2,
+          maxZ: z + d / 2,
+          surface,
+          walkableTop,
+          vaultable: h <= 1.45
+        });
+        return mesh;
+      }
+
+  /**
+   * Builds an enterable ruined or woodland building wall with real doorway/window openings
+   * at crouch/kneel bracing height so snipers can fire from deep interior shadows!
+   */
+  private addWindowWallX(
+    cx: number,
+    baseY: number,
+    cz: number,
+    length: number,
+    height: number,
+    thick: number,
+    surface: SurfaceType,
+    texFile: string,
+    tint = '#d0cbc2'
+  ): void {
+    // Left pier, right pier, low windowsill (braceable + vaultable!), and top lintel
+    const gapW = Math.min(2.8, length * 0.34);
+    const pierW = (length - gapW) * 0.5;
+    this.addBox(cx - (gapW + pierW) * 0.5, baseY + height * 0.5, cz, pierW, height, thick, surface, texFile, false, tint);
+    this.addBox(cx + (gapW + pierW) * 0.5, baseY + height * 0.5, cz, pierW, height, thick, surface, texFile, false, tint);
+    this.addBox(cx, baseY + 0.52, cz, gapW, 1.04, thick, surface, texFile, true, tint);
+    this.addBox(cx, baseY + height - 0.35, cz, gapW, 0.7, thick, surface, texFile, false, tint);
+  }
+
+  private addDoorWallX(
+    cx: number,
+    baseY: number,
+    cz: number,
+    length: number,
+    height: number,
+    thick: number,
+    surface: SurfaceType,
+    texFile: string,
+    tint = '#d0cbc2'
+  ): void {
+    const doorW = Math.min(2.4, length * 0.28);
+    const pierW = (length - doorW) * 0.5;
+    this.addBox(cx - (doorW + pierW) * 0.5, baseY + height * 0.5, cz, pierW, height, thick, surface, texFile, false, tint);
+    this.addBox(cx + (doorW + pierW) * 0.5, baseY + height * 0.5, cz, pierW, height, thick, surface, texFile, false, tint);
+    if (height > 2.6) {
+      this.addBox(cx, baseY + height - 0.45, cz, doorW, 0.9, thick, surface, texFile, false, tint);
+    }
   }
 
   private addBoulder(x: number, z: number, radius: number, squashY = 0.72): void {
@@ -201,11 +251,21 @@ export class MapBuilder {
         for (const [bx, bz, br] of boulders) this.addBoulder(bx, bz, br);
 
         const wy = this.terrain.getGroundHeight(68, -52);
-        this.addBox(68, wy + 5.2, -52, 6.2, 0.4, 6.2, 'forest_dirt', 'terrain_rust.png', true, '#947858');
+        this.addBox(68, wy + 5.2, -52, 6.2, 0.4, 6.2, 'wood', 'terrain_wood.png', true, '#b09674');
         for (const [ox, oz] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) {
-          this.addBox(68 + ox, wy + 2.6, -52 + oz, 0.42, 5.2, 0.42, 'forest_dirt', 'terrain_forest.png', false, '#6e553e');
+          this.addBox(68 + ox, wy + 2.6, -52 + oz, 0.42, 5.2, 0.42, 'wood', 'terrain_wood.png', false, '#8a6f4e');
         }
         this.addLadder(68, -48.6, wy, wy + 5.4, 0, 1);
+
+        // Enterable weathered wooden ranger cabin beside clearing
+        const cy = this.terrain.getGroundHeight(14, -36);
+        this.addBox(14, cy + 0.15, -36, 9.2, 0.3, 7.6, 'wood', 'terrain_wood.png', true, '#a48a6a');
+        this.addDoorWallX(14, cy + 0.3, -32.4, 9.2, 3.2, 0.42, 'wood', 'terrain_wood.png', '#9a7d5c');
+        this.addWindowWallX(14, cy + 0.3, -39.6, 9.2, 3.2, 0.42, 'wood', 'terrain_wood.png', '#9a7d5c');
+        this.addBox(9.6, cy + 1.9, -36, 0.42, 3.2, 7.2, 'wood', 'terrain_wood.png', false, '#8b6e4d');
+        this.addBox(18.4, cy + 1.9, -36, 0.42, 3.2, 7.2, 'wood', 'terrain_wood.png', false, '#8b6e4d');
+        this.addBox(14, cy + 3.65, -36, 10.2, 0.36, 8.6, 'wood', 'terrain_wood.png', true, '#6d5840');
+        this.addLadder(18.9, -36, cy, cy + 3.85, 1, 0);
 
         const wfMat = new THREE.MeshBasicMaterial({
           color: '#dceef5',
@@ -322,6 +382,69 @@ export class MapBuilder {
         }
         for (const [bx, bz, br] of [[-52, 50, 3.2], [38, -18, 3.8], [72, 42, 4.2]]) {
           this.addBoulder(bx, bz, br, 0.65);
+        }
+        break;
+      }
+      case 'destroyed_city': {
+        this.flagBases[1].set(-54, this.terrain.getGroundHeight(-54, 40), 40);
+        this.flagBases[2].set(54, this.terrain.getGroundHeight(54, -40), -40);
+
+        // 1. Central Ruined Hotel / Clocktower (2-story enterable shell, sniper windows & roof perch!)
+        const hy = this.terrain.getGroundHeight(0, -24);
+        this.addBox(0, hy + 0.16, -24, 18, 0.32, 14, 'rubble', 'terrain_rubble.png', true, '#bab4a8');
+        this.addDoorWallX(0, hy + 0.32, -17.2, 18, 4.0, 0.55, 'concrete', 'terrain_concrete.png', '#a8a399');
+        this.addWindowWallX(0, hy + 0.32, -30.8, 18, 4.0, 0.55, 'concrete', 'terrain_concrete.png', '#a8a399');
+        this.addBox(-8.7, hy + 2.32, -24, 0.55, 4.0, 13.6, 'concrete', 'terrain_concrete.png', false, '#9c968c');
+        this.addBox(8.7, hy + 2.32, -24, 0.55, 4.0, 13.6, 'concrete', 'terrain_concrete.png', false, '#9c968c');
+        // 2nd floor / rooftop slab + broken corner parapet sniper perches
+        this.addBox(0, hy + 4.42, -24, 18.6, 0.42, 14.6, 'concrete', 'terrain_concrete.png', true, '#8c877d');
+        this.addWindowWallX(-4.2, hy + 4.62, -17.0, 9.6, 2.2, 0.48, 'rubble', 'terrain_rubble.png', '#9f988c');
+        this.addBox(5.2, hy + 5.15, -17.0, 8.2, 1.05, 0.48, 'rubble', 'terrain_rubble.png', true, '#948d82');
+        this.addBox(-8.8, hy + 5.2, -24, 0.5, 1.15, 14, 'rubble', 'terrain_rubble.png', true, '#948d82');
+        this.addLadder(9.4, -24, hy, hy + 4.6, 1, 0);
+        this.foliage.addRooftopWeedPatch(-4, hy + 4.62, -26, 3.8, 28, this.assetLoader);
+
+        // 2. East Apartment Block (enterable ground floor + sniper window sightlines overlooking avenue)
+        const ey = this.terrain.getGroundHeight(42, 20);
+        this.addBox(42, ey + 0.16, 20, 16, 0.32, 12, 'concrete', 'terrain_concrete.png', true, '#aba69a');
+        this.addWindowWallX(42, ey + 0.32, 14.2, 16, 3.8, 0.52, 'concrete', 'terrain_concrete.png', '#a0998d');
+        this.addDoorWallX(42, ey + 0.32, 25.8, 16, 3.8, 0.52, 'concrete', 'terrain_concrete.png', '#a0998d');
+        this.addBox(34.3, ey + 2.22, 20, 0.52, 3.8, 11.4, 'concrete', 'terrain_concrete.png', false, '#968f84');
+        this.addBox(49.7, ey + 2.22, 20, 0.52, 3.8, 11.4, 'concrete', 'terrain_concrete.png', false, '#968f84');
+        this.addBox(42, ey + 4.28, 20, 16.6, 0.4, 12.6, 'rubble', 'terrain_rubble.png', true, '#878177');
+        this.addBox(34.3, ey + 4.98, 20, 0.5, 1.0, 12, 'rubble', 'terrain_rubble.png', true, '#948e84');
+        this.addLadder(50.4, 20, ey, ey + 4.48, 1, 0);
+
+        // 3. West Ruined Corner Store (enterable shell + broken interior partition)
+        const wy = this.terrain.getGroundHeight(-42, 22);
+        this.addBox(-42, wy + 0.16, 22, 14, 0.32, 12, 'concrete', 'terrain_concrete.png', true, '#a49f94');
+        this.addDoorWallX(-42, wy + 0.32, 16.2, 14, 3.6, 0.5, 'concrete', 'terrain_concrete.png', '#9a9388');
+        this.addWindowWallX(-42, wy + 0.32, 27.8, 14, 3.6, 0.5, 'concrete', 'terrain_concrete.png', '#9a9388');
+        this.addBox(-48.7, wy + 2.12, 22, 0.5, 3.6, 11.4, 'concrete', 'terrain_concrete.png', false, '#8d877d');
+        this.addBox(-35.3, wy + 2.12, 22, 0.5, 3.6, 11.4, 'concrete', 'terrain_concrete.png', false, '#8d877d');
+        this.addBox(-42, wy + 4.08, 22, 14.4, 0.38, 12.4, 'rubble', 'terrain_rubble.png', true, '#7e786f');
+        this.addLadder(-49.3, 22, wy, wy + 4.28, -1, 0);
+        this.foliage.addRooftopWeedPatch(-42, wy + 4.28, 22, 3.2, 24, this.assetLoader);
+
+        // 4. Low vaultable rubble barricades & burned vehicles breaking central avenue sightlines!
+        for (const [rx, rz, rw, rh, rd, surf, tex] of [
+          [0, 6, 6.2, 1.05, 1.2, 'rubble', 'terrain_rubble.png'],
+          [-18, -4, 1.2, 1.0, 5.8, 'rubble', 'terrain_rubble.png'],
+          [20, -2, 5.4, 1.08, 1.2, 'rubble', 'terrain_rubble.png'],
+          [12, 34, 4.6, 1.22, 2.1, 'rust', 'terrain_rust.png'],
+          [-24, 44, 4.5, 1.22, 2.1, 'rust', 'terrain_rust.png'],
+          [-64, -18, 6.0, 1.12, 1.2, 'concrete', 'terrain_concrete.png'],
+          [68, -22, 5.8, 1.08, 1.2, 'rubble', 'terrain_rubble.png']
+        ] as [number, number, number, number, number, SurfaceType, string][]) {
+          const py = this.terrain.getGroundHeight(rx, rz);
+          this.addBox(rx, py + rh * 0.5, rz, rw, rh, rd, surf, tex, true);
+        }
+
+        // Broken concrete plaza pillars & overgrown rubble mounds
+        for (const [bx, bz, br] of [
+          [-28, -56, 3.4], [32, -62, 3.8], [-74, 48, 3.5], [76, 52, 3.9], [14, 62, 3.0]
+        ]) {
+          this.addBoulder(bx, bz, br, 0.68);
         }
         break;
       }
@@ -448,6 +571,32 @@ export class MapBuilder {
     this.group.add(this.dustMotes);
   }
 
+  private buildRainStreaks(heavy: boolean): void {
+    const count = heavy ? 1150 : 620;
+    const verts = new Float32Array(count * 6);
+    for (let i = 0; i < count; i++) {
+      const x = (Math.random() - 0.5) * 90;
+      const y = Math.random() * 44;
+      const z = (Math.random() - 0.5) * 90;
+      const len = heavy ? 2.15 : 1.55;
+      verts[i * 6] = x;
+      verts[i * 6 + 1] = y;
+      verts[i * 6 + 2] = z;
+      verts[i * 6 + 3] = x + 0.16;
+      verts[i * 6 + 4] = y - len;
+      verts[i * 6 + 5] = z + 0.08;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: heavy ? '#b8ccd8' : '#cfe0ea',
+      transparent: true,
+      opacity: heavy ? 0.52 : 0.36
+    });
+    this.rainLines = new THREE.LineSegments(geo, mat);
+    this.group.add(this.rainLines);
+  }
+
   private buildSnowfall(): void {
     const count = 900;
     const positions = new Float32Array(count * 3);
@@ -527,6 +676,23 @@ export class MapBuilder {
         if (y < 0) y += 55;
         if (x > 70) x -= 140;
         pos.setXY(i, x, y);
+      }
+      pos.needsUpdate = true;
+    }
+
+    if (this.rainLines) {
+      this.rainLines.position.set(playerPos.x, Math.max(0, playerPos.y - 6), playerPos.z);
+      const pos = this.rainLines.geometry.attributes.position as THREE.BufferAttribute;
+      const fallSpeed = this.weather === 'heavy_rain' ? 32 : 24;
+      const len = this.weather === 'heavy_rain' ? 2.15 : 1.55;
+      for (let i = 0; i < pos.count; i += 2) {
+        let y = pos.getY(i) - dt * fallSpeed;
+        let x = pos.getX(i) + dt * 2.8;
+        const z = pos.getZ(i);
+        if (y < 0) y += 44;
+        if (x > 45) x -= 90;
+        pos.setXYZ(i, x, y, z);
+        pos.setXYZ(i + 1, x + 0.16, y - len, z + 0.08);
       }
       pos.needsUpdate = true;
     }

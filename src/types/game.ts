@@ -5,6 +5,10 @@ export type CamoPresetId =
   | 'dry_grass'
   | 'forest_moss'
   | 'forest_dirt'
+  | 'bramble_brush'
+  | 'autumn_leaves'
+  | 'mud_bark'
+  | 'urban_rubble'
   | 'stone'
   | 'snow'
   | 'sand'
@@ -18,6 +22,9 @@ export type SurfaceType =
   | 'dry_grass'
   | 'forest_moss'
   | 'forest_dirt'
+  | 'mud'
+  | 'wood'
+  | 'rubble'
   | 'stone'
   | 'snow'
   | 'sand'
@@ -59,14 +66,29 @@ export type MapId =
   | 'snow_mountains'
   | 'factory_desert'
   | 'coast_dunes'
+  | 'destroyed_city'
   | 'tutorial'
   | 'shooting_range';
 
-export type TimeOfDay = 'day' | 'dusk' | 'night' | 'overcast';
+export type TimeOfDay = 'morning' | 'day' | 'dusk' | 'night' | 'overcast';
 
-export type GameModeId = 'battle_royale' | 'deathmatch' | 'tdm' | 'ctf' | 'tutorial' | 'range';
+export type WeatherType = 'clear' | 'overcast' | 'mist' | 'rain' | 'heavy_rain' | 'snow';
 
-export type Stance = 'stand' | 'crouch' | 'prone';
+export type GameModeId =
+  | 'battle_royale'
+  | 'team_snipers'
+  | 'hide_seek'
+  | 'deathmatch'
+  | 'tdm'
+  | 'ctf'
+  | 'tutorial'
+  | 'range';
+
+export type Stance = 'stand' | 'crouch' | 'kneel' | 'prone';
+
+export type PlayerRole = 'none' | 'hunter' | 'hider';
+
+export type WeaponBraceState = 'none' | 'braced' | 'bipod';
 
 export type OpticMode = 'none' | 'binoculars' | 'scope';
 
@@ -211,6 +233,7 @@ export interface MatchConfig {
   mode: GameModeId;
   mapId: MapId;
   timeOfDay: TimeOfDay;
+  weather?: WeatherType;
   botCount: number;
   durationSeconds: number;
   botDifficulty: 'rookie' | 'hunter' | 'ghost';
@@ -230,13 +253,71 @@ export interface RemotePlayerRosterEntry {
   alive: boolean;
   kills: number;
   deaths: number;
+  roundWins?: number;
+  team?: TeamId;
+  role?: PlayerRole;
+  disconnected?: boolean;
 }
 
 export interface OnlineMatchInit {
   matchSeed: number;
+  roundNumber?: number;
   zoneAngle: number;
   windDirRad: number;
+  weather?: WeatherType;
+  timeOfDay?: TimeOfDay;
+  teams?: Record<string, TeamId>;
+  roles?: Record<string, PlayerRole>;
   spawns: Record<string, { x: number; z: number; yaw: number }>;
+}
+
+export interface LoadoutPreset {
+  id: string;
+  name: string;
+  camoLoadout: CamoLoadout;
+  selectedRifle: RifleId;
+  selectedAttachments: AttachmentId[];
+  selectedFinish: FinishId;
+  selectedFieldGear: FieldGearId[];
+}
+
+export interface MatchHistoryEntry {
+  id: string;
+  date: string;
+  mode: GameModeId;
+  mapName: string;
+  weather: WeatherType;
+  kills: number;
+  headshots: number;
+  longestShot: number;
+  placement: number;
+  totalParticipants: number;
+  victory: boolean;
+}
+
+export interface ScoreboardRow {
+  id: string;
+  name: string;
+  isLocal: boolean;
+  isBot: boolean;
+  team: TeamId;
+  role: PlayerRole;
+  alive: boolean;
+  kills: number;
+  deaths: number;
+  roundWins: number;
+  camoBody: CamoPresetId;
+  disconnected?: boolean;
+}
+
+export interface RoundVoteState {
+  candidates: MapId[];
+  votes: Record<string, MapId>;
+  counts: Record<string, number>;
+  endsAt: number;
+  winnerId?: string;
+  winnerName?: string;
+  roundNumber: number;
 }
 
 export interface ChatMessage {
@@ -260,6 +341,7 @@ export interface GameSettings {
   sandboxUnlockAll: boolean;
   playerName: string;
   serverUrl: string;
+  voiceEnabled?: boolean;
 }
 
 export interface CareerProfile {
@@ -279,6 +361,8 @@ export interface CareerProfile {
   selectedFinish: FinishId;
   selectedFieldGear: FieldGearId[];
   camoLoadout: CamoLoadout;
+  loadoutPresets: LoadoutPreset[];
+  matchHistory: MatchHistoryEntry[];
   trinketsFound: string[];
   achievements: string[];
   rangeTargetsHit: number[];
@@ -350,6 +434,14 @@ export interface HudSnapshot {
   speed: number;
   submergedWarning: boolean;
   onLadder: boolean;
+  braceState: WeaponBraceState;
+  canVault: boolean;
+  inBush: boolean;
+  fastCrawling: boolean;
+  rolling: boolean;
+  weather: WeatherType;
+  timeOfDay: TimeOfDay;
+  playerRole: PlayerRole;
   headingDeg: number;
   opticMode: OpticMode;
   zoomLevel: number;
@@ -394,5 +486,9 @@ export interface HudSnapshot {
   hitMarker: 'none' | 'body' | 'head' | 'kill';
   damageFlash: number;
   flags: FlagHudState[];
+  scoreboard: ScoreboardRow[];
+  chatMessages: ChatMessage[];
+  pttActive: boolean;
+  reconnecting: boolean;
   fps: number;
 }

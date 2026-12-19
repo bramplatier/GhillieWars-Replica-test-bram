@@ -1,61 +1,51 @@
-# Ghillie Wars — Replica (Major Graphics, Stealth & 5-Player Online Overhaul)
+# Ghillie Wars — Replica (v4 Next-Level Stealth, Foliage & 5-Player Overhaul)
 
-A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), **designed for tense 5-player online hunts** with multi-channel PBR rendering, true 3D vegetation, volumetric height fog, and multi-layer articulated ghillie camouflage where blending in actually works.
+A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), **engineered for tense 5-player online hunts** with ecological interactive vegetation, true bush/foliage line-of-sight blocking, multi-channel PBR rendering, weather gameplay, **Destroyed City**, and multi-layer articulated ghillie camouflage.
 
 > *"Equip the environment. Hold still. Take the shot."*
 
 ![Ghillie Wars Main Menu](assets/screenshots/main-menu.png)
 
-## Before vs After (Graphics & Ghillie Overhaul)
+## Visual Progression (v1 → v3 → v4)
 
-| Previous Version | Overhauled PBR & 3D Foliage Edition |
+| v1 Prototype | v3 PBR & 3D Grass | v4 Ecological Foliage & Polish |
+| :---: | :---: | :---: |
+| ![v1 Menu](assets/screenshots/before/main-menu-v2.png) | ![v3 Menu](assets/screenshots/before-v3/main-menu.png) | ![v4 Menu](assets/screenshots/main-menu.png) |
+| ![v1 Studio](assets/screenshots/before/customize-studio-v2.png) | ![v3 Studio](assets/screenshots/before-v3/customize-studio.png) | ![v4 Studio](assets/screenshots/customize-studio.png) |
+
+## v4 Highlights
+
+| Forest Ravine — `Bramble & Thorn Brush` Prone (**94% CONCEALED**) | Destroyed City — Overcast Rain & Enterable Ruins |
 | :---: | :---: |
-| ![Before Main Menu](assets/screenshots/before/main-menu-v2.png) | ![After Main Menu](assets/screenshots/main-menu.png) |
-| ![Before Customize Studio](assets/screenshots/before/customize-studio-v2.png) | ![After Customize Studio](assets/screenshots/customize-studio.png) |
+| ![Forest Foliage v4](assets/screenshots/forest-foliage-v4.png) | ![Destroyed City Rain](assets/screenshots/destroyed-city-rain.png) |
 
-### Camouflage Comparison: Mismatched vs Matched (Forest Ravine)
-
-| Exposed (`Alpine Snow` on Forest Dirt — `34%`) | Concealed (`Dry Grass` Prone — `94%`, **93 FPS**) |
+| Snow Mountains — Snowfall & Visible Footprints | 5-Player Online Lobby (Modes, Weather & Map Vote) |
 | :---: | :---: |
-| ![Exposed Snow Camo](assets/screenshots/forest-exposed-snow.png) | ![Concealed Dry Grass](assets/screenshots/forest-stealth-94.png) |
+| ![Snow Trails v4](assets/screenshots/snow-trails-v4.png) | ![5P Lobby](assets/screenshots/lobby-5p.png) |
 
-## What's Inside the Major Overhaul
+| Live `F1` Scoreboard |
+| :---: |
+| ![Scoreboard v4](assets/screenshots/scoreboard-v4.png) |
 
-- **Engine Evaluation ([docs/ENGINE_EVALUATION.md](docs/ENGINE_EVALUATION.md))** — Honest 8-axis comparison between **Three.js WebGL2** and **Unreal Engine 5** based on the verified local hardware/toolchain (RTX 3060 Ti, UE5 not installed).
-- **35 Multi-Channel PBR & Botanical Textures** (`scripts/generate-assets.mjs`):
-  - Albedo + Sobel tangent **Normal (`*_n.png`)** + **Roughness (`*_r.png`)** maps across all terrain types and tree bark.
-  - Fractured granite/slate rock strata (`terrain_rock.png` via ridged Voronoi noise — zero cow-print blobs!).
-  - Tileable dual-wave **`water_normals.png`** for reflective animated **`THREE.Water`**.
-  - Serrated alpha-cutout ferns, bushes, oak/pine sprigs & wildflower reeds.
-- **Next-Gen WebGL2 Pipeline** ([src/core/Engine.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/core/Engine.ts)):
-  - Physically-based **`THREE.Sky`** + live **`PMREMGenerator` IBL** sky reflections on wet rocks, snow, steel & coated scope lenses.
-  - Animated volumetric cloud dome + custom **volumetric height fog & sun aerial in-scattering**.
-  - **`EffectComposer`**: subtle `UnrealBloomPass` + custom Filmic Color-Grading/Vignette + **`SMAAPass`** anti-aliasing (automatically bypassed on `Low` quality).
-- **4-Layer GLSL PBR Terrain Splatting** ([src/world/TerrainSystem.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/world/TerrainSystem.ts)) — Dual-scale world-space tiling, automatic rock cliffs on steep slopes, wet darkened shorelines near water, and valley AO across **`360m` 5-player arenas**.
-- **True 3D Curved Grass Blades & 3D Branching Trees** ([src/world/FoliageSystem.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/world/FoliageSystem.ts)) — Root-to-tip AO, rolling wind gusts, **real-time sniper grass parting**, flared bark trunks with angled 3D limbs, volumetric bough canopies, fallen mossy logs, ferns & chest-high hiding shrubs.
-- **Multi-Layer Articulated Ghillie Suit & PBR Rifles** ([src/entities/GhillieCharacter.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/entities/GhillieCharacter.ts), [src/entities/RifleModel.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/entities/RifleModel.ts)):
-  - Upper/lower arms & legs (elbow & knee bends), draped asymmetric mantle/hood, alternating low prone crawl, chest breathing, terrain-slope hugging & spinning brass casing ejection.
-  - Hybrid real **3D curved jute/grass strands** + color-matched foliage cards across **5 independent zones** (`Head`, `Body`, `Hands`, `Legs`, `Feet`).
-  - Sculpted rifles (`M24 SWS`, `M40A3`, `VZ54`, `VSS Vintorez`) with cheek risers, Picatinny rails, scope turrets & **reflective coated objective lenses**.
-- **Fair Visibility & Concealment Physics** ([src/physics/Concealment.ts](file:///C:/Users/Brams-kermis/.gemini/antigravity/scratch/GhillieWars-Replica/src/physics/Concealment.ts)) — Combines 5-zone camo match, posture, vegetation density, shadow cover, ridge/skyline exposure, turn speed, gunfire flash & scope glare, fairly capped at **`94%`** (`EXPOSED` / `PARTIAL` / `CONCEALED`) with **zero default UAV**, **zero enemy HUD markers**, and **distance/optic spotting**.
+### What's New in v4
+- **Full Technical Audit ([docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md))** — Documents every gap audited at `ca95aab` and fixed in v4.
+- **53 Multi-Channel PBR & Botanical Textures + 26 44.1kHz Spatial WAVs** (`scripts/generate-assets.mjs`):
+  - New botanical alpha cards: `bramble_bush`, `thorn_shrub`, `fern_broad`, `ivy_moss_patch`, `dead_leaves_patch`, `reeds_tall`, `sapling_pine`, `autumn_tuft`, `urban_rubble_strips`.
+  - New seamless PBR triplets: `terrain_mud`, `terrain_wood`, `terrain_rubble` (plus softened `terrain_sand` ripples).
+  - New audio: footsteps for `leaves`, `mud`, `sand`, `wood`, `metal`, plus `twig_snap`, `bush_rustle`, `rain_loop`, `birds_ambient`, `waterfall_loop`, `rifle_echo_urban`, `bipod_deploy`, `vault_cloth`.
+- **Ecological Interactive Vegetation & Full Collision Taxonomy** (`src/world/FoliageSystem.ts`, `src/world/TerrainSystem.ts`):
+  - Noise-driven clearings & thickets, under-tree shrub rings, boulder-edge overgrowth, shoreline cattail reeds, fallen mossy logs (`LogCollider` — solid for movement & bullets, vaultable & braceable!), tree stumps, large solid boulders & visual-only pebbles.
+  - Real-time multi-sniper grass & bush bending (`uSnipers[5]`), persistent flattened prone/crawl grass trails (`uTrailStamps[16]` recovering over ~22s), soft bush drag/rustling/twig snaps, and **240-decal snow footprints/crawl tracks**.
+  - **True Optical LOS Obstruction (`getFoliageObstruction`)**: dense bushes, brambles, thorn shrubs & low pine saplings genuinely block `SniperAI` spotting!
+- **Deeper Camouflage, Expanded Movement & Dynamic Weather**:
+  - 4 new ghillie materials (`bramble_brush`, `autumn_leaves`, `mud_bark`, `urban_rubble`), color-matched rifle wraps, **3 saved Loadout Presets**, reticle optic selector, and live `shadowFactor`, `skylineExposure`, `turnSpeed`, and `weatherVisibility` wired into `Concealment.ts` (fairly capped at **`94%`**).
+  - New mechanics: **`X` Kneel**, **slow silent vs `Shift` fast crawl**, **`Q`/`E` prone evasion roll**, **`Space` obstacle vaulting**, and automatic **`BIPOD` / `BRACED`** sway & recoil reduction.
+  - Selectable **`WeatherType`** (`clear`, `overcast`, `mist`, `rain`, `heavy_rain`, `snow`) + `morning` time-of-day: fog cuts spotting range, rain masks footsteps & adds wet PBR sheen + rain streaks, snow activates footprints/trails on any map, dynamic wind gusts sync foliage, audio & ballistics.
+- **New Map: `Destroyed City` + Map Polish**:
+  - Enterable ruined buildings (Central Hotel, East & West Apartment Blocks) with real doorways, braceable sniper windows, ladders, rooftops, rubble barricades & overgrown park corners — plus an enterable wooden ranger cabin in `Forest Ravine`.
 - **Complete 5-Player Online Multiplayer** (`host-5p.bat` / `npm run host`):
-  - Single-port HTTP + WebSocket server (`:3001`) serving `dist/` and `/ws` from one shareable link (`?room=XXXXXX`).
-  - **Max 5 players** (`2–8` configurable), live 5-seat roster, Ready toggles, host controls, bot-fill toggle.
-  - **30-second reconnect tokens** (`sessionStorage`), **multi-round cycle** (`round_over` / `next_round`), **full `[Q/E]` Spectator Mode**, **authoritative PvP hit/headshot tracking**, and **delta network sync** (20 Hz moving / 1 Hz motionless).
-
-## More Screenshots
-
-| Meadows & Wildflowers (`77 FPS`) | Coast & Dunes (`THREE.Water`) |
-| :---: | :---: |
-| ![Meadows](assets/screenshots/meadows-wildflowers.png) | ![Coast and Dunes](assets/screenshots/coast-dunes-water.png) |
-
-| 5-Player Online Lobby | Factory Desert (`140–165 FPS`) |
-| :---: | :---: |
-| ![5P Lobby](assets/screenshots/lobby-5p.png) | ![Factory Desert](assets/screenshots/factory-desert-rooftop.png) |
-
-| Rangefinder Binoculars | Sniper Scope & Tactical Map |
-| :---: | :---: |
-| ![Binoculars](assets/screenshots/rangefinder-binoculars.png) | ![Tactical Map](assets/screenshots/tactical-map.png) |
+  - New 5P modes: **Sniper Hunt (BR 1 Life)**, **Team Snipers (2v3)**, **Hide & Seek** (head-start prep for hiders), plus Deathmatch, Tutorial & 1-Mile Shooting Range.
+  - **Synced `env_event`** (remote footsteps, bush rustle & twig snaps), **15s post-round 3-Map Vote (`vote_map` → `next_round`)**, **30s reconnect token (restoring original `clientId`)**, **`F1` Scoreboard**, **`Enter` Chat**, **auto-reconnect toast**, opt-in **Push-to-Talk WebRTC Voice (`U`)**, and persisted **Match History** (last 15 matches).
 
 ## Quick Start
 
@@ -65,21 +55,22 @@ Double-click **`host-5p.bat`** (Windows) or run:
 npm install
 npm run host
 ```
-This builds `dist/` and serves both the game and WebSocket multiplayer on **`http://localhost:3001`** (printing your LAN URL for friends). Click **5-Player Online Lobby → Create 5P Room → Copy Invite Link**!
+Builds `dist/` and serves both the game and WebSocket multiplayer on **`http://localhost:3001`** (printing your LAN URL for friends). Click **5-Player Online Lobby → Create 5P Room → Copy Invite Link**!
 
 ### Local Dev / Build / Tests
 ```bash
 npm install
-npm run generate-assets   # Regenerates all 35 multi-channel PBR & botanical PNGs
+npm run generate-assets   # Regenerates all 53 PBR/botanical PNGs & 26 WAV audio assets
 npm run dev               # Vite dev server (http://localhost:5173)
 npm run build             # Type-checks (tsc) & builds dist/
-npm test                  # Vitest suite (16/16 passing)
+npm test                  # Vitest suite (22/22 passing across 5 suites)
 ```
 
 ## Documentation
+- [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md) — Honest v3 → v4 code-level audit
 - [docs/ENGINE_EVALUATION.md](docs/ENGINE_EVALUATION.md) — Three.js WebGL2 vs Unreal Engine 5 evaluation
 - [docs/RESEARCH.md](docs/RESEARCH.md) — Steam App 5211690 research
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Architecture, ballistics & stealth math
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Architecture, ballistics, foliage LOS & stealth math
 - [docs/CONTROLS.md](docs/CONTROLS.md) — Full keyboard/mouse & gamepad reference
 
 ## Disclaimer

@@ -146,6 +146,7 @@ function serializeRoom(r) {
     mapId: r.mapId,
     mode: r.mode,
     timeOfDay: r.timeOfDay,
+    weather: r.weather || 'clear',
     maxPlayers: r.maxPlayers,
     fillBots: r.fillBots,
     durationSeconds: r.durationSeconds,
@@ -153,6 +154,7 @@ function serializeRoom(r) {
     uavEnabled: Boolean(r.uavEnabled),
     playerCount: r.players.size,
     started: r.started,
+    voteState: r.voteState || null,
     roster: Array.from(r.players.values()).map((p) => ({
       id: p.id,
       name: p.name,
@@ -162,9 +164,89 @@ function serializeRoom(r) {
       alive: p.alive,
       kills: p.kills,
       deaths: p.deaths,
-      roundWins: p.roundWins || 0
+      roundWins: p.roundWins || 0,
+      team: p.team || 0,
+      role: p.role || 'none',
+      disconnected: Boolean(p.disconnected)
     }))
   };
+}
+
+const VOTE_MAP_POOL = ['forest_ravine', 'meadows', 'snow_mountains', 'factory_desert', 'coast_dunes', 'destroyed_city'];
+
+function startMapVote(room, winnerId, winnerName) {
+  const shuffled = [...VOTE_MAP_POOL].sort(() => Math.random() - 0.5);
+  const candidates = shuffled.includes('destroyed_city')
+    ? shuffled.slice(0, 3)
+    : ['destroyed_city', shuffled[0], shuffled[1]];
+  const counts = {};
+  candidates.forEach((m) => { counts[m] = 0; });
+  room.voteState = {
+    candidates,
+    votes: {},
+    counts,
+    endsAt: Date.now() + 15000,
+    winnerId,
+    winnerName,
+    roundNumber: room.roundNumber || 1
+  };
+  broadcast(room, {
+    type: 'round_over',
+    winnerId,
+    winnerName,
+    roundNumber: room.roundNumber || 1,
+    voteState: room.voteState,
+    room: serializeRoom(room)
+  });
+}
+
+function getWinningVoteMap(room) {
+  const vs = room.voteState;
+  if (!vs) return room.mapId;
+  let best = room.mapId;
+  let bestCount = -1;
+  for (const m of vs.candidates) {
+    const c = vs.counts[m] || 0;
+    if (c > bestCount) {
+      bestCount = c;
+      best = m;
+    }
+  }
+  return bestCount > 0 ? best : vs.candidates[0] || room.mapId;
+}
+
+function assignTeamsAndRoles(room) {
+  const ids = Array.from(room.players.keys());
+  const teams = {};
+  const roles = {};
+  if (room.mode === 'team_snipers') {
+    ids.forEach((id, i) => {
+      const t = i % 2 === 0 ? 1 : 2;
+      teams[id] = t;
+      roles[id] = 'none';
+      room.players.get(id).team = t;
+      room.players.get(id).role = 'none';
+    });
+  } else if (room.mode === 'hide_seek') {
+    const seekerCount = ids.length >= 4 ? 2 : 1;
+    const shuffled = [...ids].sort(() => Math.random() - 0.5);
+    shuffled.forEach((id, i) => {
+      const role = i < seekerCount ? 'hunter' : 'hider';
+      const t = role === 'hunter' ? 2 : 1;
+      teams[id] = t;
+      roles[id] = role;
+      room.players.get(id).team = t;
+      room.players.get(id).role = role;
+    });
+  } else {
+    ids.forEach((id) => {
+      teams[id] = 0;
+      roles[id] = 'none';
+      room.players.get(id).team = 0;
+      room.players.get(id).role = 'none';
+    });
+  }
+  return { teams, roles };
 }
 
 function pushRoomUpdate(room) {
@@ -226,7 +308,7 @@ wss.on('connection', (ws) => {
         rec.ws = ws;
         rec.disconnected = false;
         currentRoomCode = room.code;
-        send(ws, { type: 'room_joined', room: serializeRoom(room), host: room.hostId === clientId, reconnected: true });
+        send(ws, { type: 'room_joined', id: clientId, room: serializeRoom(room), host: room.hostId === clientId, reconnected: true });
         pushRoomUpdate(room);
         break;
       }
@@ -251,10 +333,12 @@ wss.on('connection', (ws) => {
           mapId: String(msg.mapId || 'forest_ravine'),
           mode: String(msg.mode || 'battle_royale'),
           timeOfDay: String(msg.timeOfDay || 'day'),
+          weather: String(msg.weather || 'clear'),
           maxPlayers,
           fillBots: msg.fillBots !== undefined ? Boolean(msg.fillBots) : true,
           uavEnabled: Boolean(msg.uavEnabled),
           roundNumber: 1,
+          voteState: null,
           durationSeconds: Math.min(900, Math.max(120, Number(msg.durationSeconds) || 270)),
           started: false,
           players: new Map()
@@ -319,6 +403,7 @@ wss.on('connection', (ws) => {
         if (typeof msg.mapId === 'string') room.mapId = msg.mapId;
         if (typeof msg.mode === 'string') room.mode = msg.mode;
         if (typeof msg.timeOfDay === 'string') room.timeOfDay = msg.timeOfDay;
+        if (typeof msg.weather === 'string') room.weather = msg.weather;
         if (typeof msg.fillBots === 'boolean') room.fillBots = msg.fillBots;
         if (msg.maxPlayers !== undefined) {
           room.maxPlayers = Math.min(8, Math.max(Math.max(2, room.players.size), Number(msg.maxPlayers) || 5));
@@ -345,21 +430,70 @@ wss.on('connection', (ws) => {
       case 'next_round': {
         const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
         if (!room || room.hostId !== clientId) return;
-        if (msg.type === 'next_round') room.roundNumber = (room.roundNumber || 1) + 1;
-        else room.roundNumber = 1;
+        if (msg.type === 'next_round') {
+          room.roundNumber = (room.roundNumber || 1) + 1;
+          if (room.voteState) {
+            room.mapId = getWinningVoteMap(room);
+          }
+          if (typeof msg.mapId === 'string') room.mapId = msg.mapId;
+        } else {
+          room.roundNumber = 1;
+        }
+        room.voteState = null;
         room.started = true;
         for (const p of room.players.values()) {
           p.health = 100;
           p.alive = true;
         }
+        const { teams, roles } = assignTeamsAndRoles(room);
         const init = {
           matchSeed: Math.floor(Math.random() * 1000000),
           roundNumber: room.roundNumber,
           zoneAngle: Math.random() * Math.PI * 2,
           windDirRad: Math.random() * Math.PI * 2,
+          weather: room.weather || 'clear',
+          timeOfDay: room.timeOfDay || 'day',
+          teams,
+          roles,
           spawns: generateSpawns(room)
         };
         broadcast(room, { type: 'match_started', room: serializeRoom(room), init });
+        break;
+      }
+
+      case 'vote_map': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room || !room.voteState) return;
+        const mapId = String(msg.mapId || '');
+        if (!room.voteState.candidates.includes(mapId)) return;
+        room.voteState.votes[clientId] = mapId;
+        const counts = {};
+        room.voteState.candidates.forEach((m) => { counts[m] = 0; });
+        Object.values(room.voteState.votes).forEach((m) => {
+          counts[m] = (counts[m] || 0) + 1;
+        });
+        room.voteState.counts = counts;
+        broadcast(room, { type: 'vote_update', voteState: room.voteState });
+        break;
+      }
+
+      case 'env_event': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room) return;
+        broadcast(room, { type: 'env_event', id: clientId, event: msg.event }, clientId);
+        break;
+      }
+
+      case 'rtc_signal': {
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        if (!room) return;
+        const target = room.players.get(String(msg.targetId || ''));
+        if (!target) return;
+        send(target.ws, {
+          type: 'rtc_signal',
+          fromId: clientId,
+          signal: msg.signal
+        });
         break;
       }
 
@@ -424,19 +558,27 @@ wss.on('connection', (ws) => {
             room: serializeRoom(room)
           });
 
-          // Authoritative round-end detection for pure-human Battle Royale rounds
-          if (room.mode === 'battle_royale' && !room.fillBots) {
+          // Authoritative round-end detection for Battle Royale, Team Snipers & Hide & Seek!
+          if (!room.fillBots && room.players.size >= 2) {
             const alivePlayers = Array.from(room.players.values()).filter((p) => p.alive);
-            if (alivePlayers.length === 1 && room.players.size >= 2) {
+            if (room.mode === 'battle_royale' && alivePlayers.length === 1) {
               const winner = alivePlayers[0];
               winner.roundWins = (winner.roundWins || 0) + 1;
-              broadcast(room, {
-                type: 'round_over',
-                winnerId: winner.id,
-                winnerName: winner.name,
-                roundNumber: room.roundNumber || 1,
-                room: serializeRoom(room)
-              });
+              startMapVote(room, winner.id, winner.name);
+            } else if (room.mode === 'team_snipers') {
+              const aAlive = alivePlayers.filter((p) => p.team === 1).length;
+              const bAlive = alivePlayers.filter((p) => p.team === 2).length;
+              if (aAlive === 0 || bAlive === 0) {
+                const winTeam = aAlive > 0 ? 1 : 2;
+                alivePlayers.forEach((p) => { if (p.team === winTeam) p.roundWins = (p.roundWins || 0) + 1; });
+                startMapVote(room, `team_${winTeam}`, winTeam === 1 ? 'Alpha Squad' : 'Bravo Squad');
+              }
+            } else if (room.mode === 'hide_seek') {
+              const hidersAlive = alivePlayers.filter((p) => p.role === 'hider').length;
+              if (hidersAlive === 0) {
+                Array.from(room.players.values()).forEach((p) => { if (p.role === 'hunter') p.roundWins = (p.roundWins || 0) + 1; });
+                startMapVote(room, 'hunters', 'Hunters');
+              }
             }
           }
         } else {

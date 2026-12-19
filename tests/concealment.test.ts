@@ -88,5 +88,55 @@ describe('Camouflage Concealment & Spotting System', () => {
     expect(getBestCamoForSurface('sand')).toBe('sand');
     expect(getBestCamoForSurface('concrete')).toBe('concrete');
     expect(getBestCamoForSurface('forest_moss')).toBe('forest_moss');
+    expect(getBestCamoForSurface('mud')).toBe('mud_bark');
+    expect(getBestCamoForSurface('rubble')).toBe('urban_rubble');
+    expect(getBestCamoForSurface('forest_dirt')).toBe('autumn_leaves');
+  });
+
+  it('orders kneel stance between crouch and prone concealment', () => {
+    const base = {
+      loadout: makeUniformCamo('dry_grass'),
+      surface: 'dry_grass' as const,
+      speed: 0,
+      foliageDensity: 0.6,
+      shotExposure: 0,
+      glareExposure: 0
+    };
+    const crouch = computeConcealment({ ...base, stance: 'crouch' });
+    const kneel = computeConcealment({ ...base, stance: 'kneel' });
+    const prone = computeConcealment({ ...base, stance: 'prone' });
+    expect(kneel.total).toBeGreaterThan(crouch.total);
+    expect(prone.total).toBeGreaterThan(kneel.total);
+  });
+
+  it('attenuates spotting in mist/rain/night and blocks spotting through dense bushes', () => {
+    const clear = computeSpottingChance(0.5, 110, 'scope', 0, 1.0);
+    const misty = computeSpottingChance(0.5, 110, 'scope', 0, 0.62);
+    const blocked = computeSpottingChance(0.1, 30, 'binoculars', 0.9, 1.0);
+    expect(misty).toBeLessThan(clear);
+    expect(blocked).toBe(0);
+  });
+
+  it('keeps all 4 new v4 camo presets effective on matching surfaces and capped at 94%', () => {
+    const pairs: [Parameters<typeof makeUniformCamo>[0], Parameters<typeof getBestCamoForSurface>[0]][] = [
+      ['bramble_brush', 'forest_moss'],
+      ['autumn_leaves', 'forest_dirt'],
+      ['mud_bark', 'mud'],
+      ['urban_rubble', 'rubble']
+    ];
+    for (const [preset, surface] of pairs) {
+      const res = computeConcealment({
+        loadout: makeUniformCamo(preset),
+        surface,
+        stance: 'prone',
+        speed: 0,
+        foliageDensity: 0.95,
+        shotExposure: 0,
+        glareExposure: 0,
+        shadowFactor: 0.8
+      });
+      expect(res.camoMatch).toBeGreaterThanOrEqual(0.95);
+      expect(res.total).toBeLessThanOrEqual(MAX_FAIR_CONCEALMENT);
+    }
   });
 });

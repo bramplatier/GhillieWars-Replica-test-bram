@@ -81,7 +81,7 @@
     { "id": "last_standing", "name": "Last One Standing Tag", "desc": "Win a 5-Player Battle Royale round.", "xp": 250 },
     { "id": "shot_500m", "name": "500 m Compass", "desc": "Land an elimination from 500m or farther.", "xp": 300 },
     { "id": "shot_1000m", "name": "1,000 m Feather", "desc": "Land a hit from 1,000m or farther.", "xp": 500 },
-    { "id": "ghost_95", "name": "Invisible Man", "desc": "Reach 95% concealment in the field.", "xp": 150 },
+    { "id": "ghost_95", "name": "Invisible Man", "desc": "Reach 92%+ concealment in the field.", "xp": 150 },
     { "id": "headshot_3", "name": "Steady Breathing", "desc": "Score 3 headshot eliminations.", "xp": 200 },
     { "id": "clean_sweep", "name": "Clean Sweep", "desc": "Hit all 11 Shooting Range targets (100m–1 Mile).", "xp": 400 },
     { "id": "tutorial_grad", "name": "Learn the Hunt", "desc": "Complete the interactive tutorial.", "xp": 150 },
@@ -90,6 +90,7 @@
     { "id": "trinket_snow", "name": "Lost Mitten", "desc": "Discover a hidden trinket in Snow Mountains.", "xp": 120 },
     { "id": "trinket_factory", "name": "Rust Bucket", "desc": "Discover a hidden trinket in Factory Desert.", "xp": 120 },
     { "id": "trinket_coast", "name": "Salt Compass", "desc": "Discover a hidden trinket in Coast & Dunes.", "xp": 120 },
+    { "id": "trinket_city", "name": "Broken Watch", "desc": "Discover a hidden trinket in Destroyed City.", "xp": 120 },
     { "id": "dm_winner", "name": "UAV Evader", "desc": "Win a Deathmatch round.", "xp": 200 },
     { "id": "ctf_cap", "name": "Flag Runner", "desc": "Capture the enemy flag in CTF.", "xp": 200 },
     { "id": "linked_cartridges", "name": "Linked Cartridges", "desc": "Reach Career Level 5.", "xp": 200 }

@@ -43,8 +43,14 @@ export class TacticalHUD {
       stealthPct >= 85 ? '#6ec477' : stealthPct >= 62 ? '#c3b27e' : stealthPct >= 40 ? '#e09b38' : '#d94e34';
 
     const banners: string[] = [];
-    if (snap.phase === 'prep') {
-      banners.push(`CAMOUFLAGE PREP · ${Math.ceil(snap.phaseTimer)}s · PRESS TAB FOR CAMO OR SPACE TO START`);
+    if (snap.reconnecting) {
+      banners.push(`CONNECTION LOST · RECONNECTING TO 5P LOBBY...`);
+    } else if (snap.phase === 'prep') {
+      banners.push(
+        snap.mode === 'hide_seek'
+          ? `HIDE & SEEK PREP (${snap.playerRole.toUpperCase()}) · ${Math.ceil(snap.phaseTimer)}s · ${snap.playerRole === 'hider' ? 'BLEND INTO BUSHES!' : 'WAIT FOR HEAD-START'}`
+          : `CAMOUFLAGE PREP · ${Math.ceil(snap.phaseTimer)}s · PRESS TAB FOR CAMO OR SPACE TO START`
+      );
     } else if (snap.mode === 'tutorial') {
       banners.push(`TUTORIAL (${snap.tutorialProgress}) · ${snap.tutorialText}`);
     } else if (snap.mode === 'range') {
@@ -66,6 +72,8 @@ export class TacticalHUD {
     }
     if (snap.nearbyTrinketName) {
       banners.push(`PRESS [E] TO COLLECT: ${snap.nearbyTrinketName}`);
+    } else if (snap.canVault) {
+      banners.push(`[SPACE] VAULT OBSTACLE`);
     }
 
     const topRightHtml =
@@ -76,16 +84,19 @@ export class TacticalHUD {
           <div class="hud-pill">KILLS <span class="val">${snap.playerKills}</span></div>
           <div class="hud-pill" style="opacity:0.82">${snap.fps} FPS</div>
         `
-        : snap.mode === 'tdm' || snap.mode === 'ctf'
+        : snap.mode === 'tdm' || snap.mode === 'ctf' || snap.mode === 'team_snipers'
           ? `
             <div class="hud-pill">ALPHA <span class="val" style="color:#6ec477">${snap.scoreAlpha}</span></div>
             <div class="hud-pill">BRAVO <span class="val" style="color:#e0684f">${snap.scoreBravo}</span></div>
             <div class="hud-pill">TIME <span class="val">${formatClock(snap.roundTimer)}</span></div>
+            <div class="hud-pill" style="opacity:0.82">${snap.weather.replace('_', ' ').toUpperCase()}</div>
             <div class="hud-pill" style="opacity:0.82">${snap.fps} FPS</div>
           `
           : `
+            ${snap.mode === 'hide_seek' ? `<div class="hud-pill" style="color:${snap.playerRole === 'hunter' ? '#e0684f' : '#6ec477'}">${snap.playerRole.toUpperCase()}</div>` : ''}
             <div class="hud-pill">KILLS <span class="val">${snap.playerKills}</span></div>
             <div class="hud-pill">${snap.mode === 'range' ? 'RANGE' : formatClock(snap.roundTimer)}</div>
+            <div class="hud-pill" style="opacity:0.82">${snap.weather.replace('_', ' ').toUpperCase()}</div>
             <div class="hud-pill">${snap.fps} FPS</div>
           `;
 
@@ -152,19 +163,26 @@ export class TacticalHUD {
           </div>
           <div class="hud-bar"><div class="hud-bar-fill" style="width:${stealthPct}%;background:${stealthColor}"></div></div>
           <div class="hud-bar-label" style="margin-top:6px;">
-            <span>STANCE: ${snap.stance.toUpperCase()}${snap.onLadder ? ' · LADDER' : ''}</span>
+            <span>${snap.stance.toUpperCase()}${snap.fastCrawling ? ' (FAST)' : ''}${snap.rolling ? ' · ROLL' : ''}${snap.onLadder ? ' · LADDER' : ''}${snap.inBush ? ' · BUSH' : ''}${snap.braceState !== 'none' ? ` · <strong style="color:#6ec477">${snap.braceState.toUpperCase()}</strong>` : ''}${snap.pttActive ? ' · <strong style="color:#57c4e5">MIC</strong>' : ''}</span>
             <span>HP ${snap.health}/${snap.maxHealth}</span>
           </div>
           <div class="hud-bar"><div class="hud-bar-fill" style="width:${(snap.health / snap.maxHealth) * 100}%;background:${snap.health < 35 ? '#d94e34' : '#eae7dc'}"></div></div>
           <div class="hud-bar" style="margin-top:4px;height:4px;"><div class="hud-bar-fill" style="width:${(snap.opticMode === 'scope' ? snap.breath / snap.maxBreath : snap.stamina / snap.maxStamina) * 100}%;background:#57c4e5"></div></div>
         </div>
       </div>
+      ${
+        snap.chatMessages.length > 0
+          ? `<div style="position:absolute;bottom:148px;left:20px;display:flex;flex-direction:column;gap:3px;max-width:340px;pointer-events:none;">
+              ${snap.chatMessages.map((c) => `<div style="background:rgba(12,16,13,0.68);padding:3px 8px;border-radius:3px;font-size:12px;"><strong style="color:var(--khaki)">${c.name}:</strong> ${c.text}</div>`).join('')}
+             </div>`
+          : ''
+      }
       <div class="hud-bottom-right">
         <div class="hud-weapon-box">
-          <div style="font-size:11px;color:var(--khaki);letter-spacing:1px;">${snap.rifleName} · ZERO ${snap.zeroingMeters}m${snap.nvgActive ? ' · NVG' : ''}</div>
+          <div style="font-size:11px;color:var(--khaki);letter-spacing:1px;">${snap.rifleName} · ZERO ${snap.zeroingMeters}m${snap.nvgActive ? ' · NVG' : ''} · ${snap.windSpeed.toFixed(1)}m/s</div>
           <div class="hud-ammo">${snap.reloading ? 'RELOAD' : `${snap.ammoInMag} <span style="font-size:14px;color:var(--muted)">/ ${snap.reserveAmmo}</span>`}</div>
         </div>
-        <div class="hud-controls-mini">C:Crouch · Z:Prone · Alt:Freelook · B:Binos · RMB:Scope · TAB:Camo · M:Map · H:HUD</div>
+        <div class="hud-controls-mini">C:Crouch · X:Kneel · Z:Prone · Q/E:Roll · Space:Vault · F1:Scores · Enter:Chat · TAB:Camo · M:Map</div>
       </div>
     `;
   }

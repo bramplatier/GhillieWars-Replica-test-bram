@@ -12,7 +12,8 @@ import type {
   MatchConfig,
   OnlineMatchInit,
   ReticleStyle,
-  TimeOfDay
+  TimeOfDay,
+  WeatherType
 } from '../types/game';
 
 type MenuPanel = 'none' | 'play' | 'multiplayer' | 'career' | 'settings';
@@ -29,6 +30,7 @@ export class MainMenu {
   private selectedMode: GameModeId = 'battle_royale';
   private selectedMap: MapId = 'forest_ravine';
   private selectedTime: TimeOfDay = 'day';
+  private selectedWeather: WeatherType = 'clear';
   private selectedBots = 4; // Tuned for 5 total snipers (Player + 4 Bots)
   private selectedDiff: 'rookie' | 'hunter' | 'ghost' = 'hunter';
   private mpMaxPlayers = 5;
@@ -65,7 +67,8 @@ export class MainMenu {
         this.callbacks.onStartMatch({
           mode: r.mode as GameModeId,
           mapId: r.mapId as MapId,
-          timeOfDay: r.timeOfDay as TimeOfDay,
+          timeOfDay: (init?.timeOfDay ?? r.timeOfDay) as TimeOfDay,
+          weather: (init?.weather ?? r.weather ?? 'clear') as WeatherType,
           botCount: r.fillBots ? Math.max(0, r.maxPlayers - r.playerCount) : 0,
           durationSeconds: r.durationSeconds || 270,
           botDifficulty: 'hunter',
@@ -124,7 +127,7 @@ export class MainMenu {
               <span>5-Player Online Lobby</span><span class="hint">HOST / JOIN</span>
             </button>
             <button class="menu-btn" id="mm-play">
-              <span>Custom Match</span><span class="hint">5 MAPS</span>
+              <span>Custom Match</span><span class="hint">6 MAPS</span>
             </button>
             <button class="menu-btn" id="mm-tutorial">
               <span>Learn the Hunt</span><span class="hint">TUTORIAL</span>
@@ -180,7 +183,9 @@ export class MainMenu {
           <div class="pill-row">
             ${(
               [
-                ['battle_royale', 'Battle Royale (5P)'],
+                ['battle_royale', 'Sniper Hunt (BR 5P)'],
+                ['team_snipers', 'Team Snipers (2v3)'],
+                ['hide_seek', 'Hide & Seek'],
                 ['deathmatch', 'Deathmatch'],
                 ['tdm', 'Team DM'],
                 ['ctf', 'Capture Flag']
@@ -206,8 +211,16 @@ export class MainMenu {
           <div class="form-row">
             <span>Time of Day</span>
             <select id="play-time">
-              ${(['day', 'overcast', 'dusk', 'night'] as TimeOfDay[])
+              ${(['morning', 'day', 'overcast', 'dusk', 'night'] as TimeOfDay[])
                 .map((t) => `<option value="${t}" ${this.selectedTime === t ? 'selected' : ''}>${t.toUpperCase()}</option>`)
+                .join('')}
+            </select>
+          </div>
+          <div class="form-row">
+            <span>Weather Conditions</span>
+            <select id="play-weather">
+              ${(['clear', 'overcast', 'mist', 'rain', 'heavy_rain', 'snow'] as WeatherType[])
+                .map((w) => `<option value="${w}" ${this.selectedWeather === w ? 'selected' : ''}>${w.replace('_', ' ').toUpperCase()}</option>`)
                 .join('')}
             </select>
           </div>
@@ -284,8 +297,18 @@ export class MainMenu {
                     <div class="form-row">
                       <span>Mode</span>
                       <select id="mp-host-mode">
-                        <option value="battle_royale" ${room.mode === 'battle_royale' ? 'selected' : ''}>Battle Royale (1 Life)</option>
-                        <option value="deathmatch" ${room.mode === 'deathmatch' ? 'selected' : ''}>Deathmatch (UAV)</option>
+                        <option value="battle_royale" ${room.mode === 'battle_royale' ? 'selected' : ''}>Sniper Hunt (1 Life)</option>
+                        <option value="team_snipers" ${room.mode === 'team_snipers' ? 'selected' : ''}>Team Snipers (2v3)</option>
+                        <option value="hide_seek" ${room.mode === 'hide_seek' ? 'selected' : ''}>Hide & Seek</option>
+                        <option value="deathmatch" ${room.mode === 'deathmatch' ? 'selected' : ''}>Deathmatch</option>
+                      </select>
+                    </div>
+                    <div class="form-row">
+                      <span>Weather</span>
+                      <select id="mp-host-weather">
+                        ${(['clear', 'overcast', 'mist', 'rain', 'heavy_rain', 'snow'] as WeatherType[])
+                          .map((w) => `<option value="${w}" ${(room.weather ?? 'clear') === w ? 'selected' : ''}>${w.replace('_', ' ').toUpperCase()}</option>`)
+                          .join('')}
                       </select>
                     </div>
                     <div class="form-row">
@@ -361,9 +384,9 @@ export class MainMenu {
             <div class="card"><h4>Longest Shot</h4><p style="font-size:18px;color:var(--khaki)">${p.longestShot}m</p></div>
           </div>
           <div style="font-size:12px;color:var(--khaki);margin-bottom:6px;text-transform:uppercase;letter-spacing:1px;">
-            Achievements (${p.achievements.length}/${GAME_CONFIG.achievements.length}) · Trinkets (${p.trinketsFound.length}/15) · Range (${p.rangeTargetsHit.length}/11)
+            Achievements (${p.achievements.length}/${GAME_CONFIG.achievements.length}) · Trinkets (${p.trinketsFound.length}/18) · Range (${p.rangeTargetsHit.length}/11)
           </div>
-          <div class="grid-2">
+          <div class="grid-2" style="margin-bottom:14px;">
             ${GAME_CONFIG.achievements
               .map((a) => {
                 const got = p.achievements.includes(a.id);
@@ -373,6 +396,24 @@ export class MainMenu {
                 </div>`;
               })
               .join('')}
+          </div>
+          <div style="font-size:12px;color:var(--khaki);margin-bottom:6px;text-transform:uppercase;letter-spacing:1px;">
+            Recent Match History (${p.matchHistory.length}/15)
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            ${
+              p.matchHistory.length === 0
+                ? `<p style="font-size:12px;color:var(--muted);">No completed matches recorded yet.</p>`
+                : p.matchHistory
+                    .slice(0, 6)
+                    .map(
+                      (mh) => `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;">
+                        <span><strong style="color:${mh.victory ? '#6ec477' : '#d94e34'}">${mh.victory ? 'WIN' : `#${mh.placement}`}</strong> · ${mh.mapName} (${mh.weather.replace('_', ' ')})</span>
+                        <span style="font-size:11px;color:var(--muted);">${mh.kills}K / ${mh.headshots}HS · ${mh.longestShot}m</span>
+                      </div>`
+                    )
+                    .join('')
+            }
           </div>
         </div>
       `;
@@ -425,6 +466,10 @@ export class MainMenu {
         <div class="form-row">
           <span>Unlock All Rifles & Gear (Level Playing Field)</span>
           <input type="checkbox" id="set-unlock" ${s.sandboxUnlockAll ? 'checked' : ''} />
+        </div>
+        <div class="form-row">
+          <span>Push-to-Talk Voice Chat [U] (Optional Mic)</span>
+          <input type="checkbox" id="set-voice" ${s.voiceEnabled ? 'checked' : ''} />
         </div>
       </div>
     `;
@@ -506,6 +551,9 @@ export class MainMenu {
     this.el.querySelector('#play-time')?.addEventListener('change', (e) => {
       this.selectedTime = (e.target as HTMLSelectElement).value as TimeOfDay;
     });
+    this.el.querySelector('#play-weather')?.addEventListener('change', (e) => {
+      this.selectedWeather = (e.target as HTMLSelectElement).value as WeatherType;
+    });
     this.el.querySelector('#play-bots')?.addEventListener('input', (e) => {
       this.selectedBots = Number((e.target as HTMLInputElement).value);
       this.render();
@@ -518,6 +566,7 @@ export class MainMenu {
         mode: this.selectedMode,
         mapId: this.selectedMap,
         timeOfDay: this.selectedTime,
+        weather: this.selectedWeather,
         botCount: this.selectedBots,
         durationSeconds: this.selectedMode === 'battle_royale' ? 270 : 480,
         botDifficulty: this.selectedDiff
@@ -553,6 +602,7 @@ export class MainMenu {
         mapId: this.selectedMap,
         mode: this.selectedMode,
         timeOfDay: this.selectedTime,
+        weather: this.selectedWeather,
         maxPlayers: this.mpMaxPlayers,
         fillBots: this.mpFillBots,
         camoLoadout: this.storage.profile.camoLoadout
@@ -588,6 +638,9 @@ export class MainMenu {
     });
     this.el.querySelector('#mp-host-mode')?.addEventListener('change', (e) => {
       this.mp.updateSettings({ mode: (e.target as HTMLSelectElement).value });
+    });
+    this.el.querySelector('#mp-host-weather')?.addEventListener('change', (e) => {
+      this.mp.updateSettings({ weather: (e.target as HTMLSelectElement).value as WeatherType });
     });
     this.el.querySelector('#mp-host-max')?.addEventListener('change', (e) => {
       this.mp.updateSettings({ maxPlayers: Number((e.target as HTMLInputElement).value) });
@@ -646,6 +699,10 @@ export class MainMenu {
     });
     this.el.querySelector('#set-unlock')?.addEventListener('change', (e) => {
       this.storage.profile.settings.sandboxUnlockAll = (e.target as HTMLInputElement).checked;
+      applySet();
+    });
+    this.el.querySelector('#set-voice')?.addEventListener('change', (e) => {
+      this.storage.profile.settings.voiceEnabled = (e.target as HTMLInputElement).checked;
       applySet();
     });
   }

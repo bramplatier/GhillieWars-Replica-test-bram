@@ -17,11 +17,12 @@ import type {
   CamoZone,
   FieldGearId,
   FinishId,
+  ReticleStyle,
   RifleId,
   Stance
 } from '../types/game';
 
-type StudioTab = 'camo' | 'rifles' | 'attachments' | 'finishes' | 'gear';
+type StudioTab = 'camo' | 'presets' | 'rifles' | 'attachments' | 'finishes' | 'gear';
 
 /**
  * Interactive 3D Customize Studio (drag to orbit, pose toggle, terrain backdrop preview)
@@ -35,7 +36,7 @@ export class CustomizeScreen {
   private activeTab: StudioTab = 'camo';
   private activeZone: CamoZone | 'all' = 'all';
   private pose: Stance = 'stand';
-  private backdrop: 'forest' | 'meadow' | 'snow' | 'sand' | 'concrete' = 'forest';
+  private backdrop: 'forest' | 'meadow' | 'snow' | 'sand' | 'concrete' | 'rubble' = 'forest';
   private orbitYaw = 0.5;
   private dragging = false;
   private lastX = 0;
@@ -58,6 +59,13 @@ export class CustomizeScreen {
     this.platformMesh.position.y = -0.125;
     this.platformMesh.receiveShadow = true;
     this.sceneGroup.add(this.platformMesh);
+    // Dedicated soft studio front key light so dark ghillie layers never silhouette against sky!
+    const keyLight = new THREE.DirectionalLight('#fff6e5', 1.9);
+    keyLight.position.set(2.8, 3.6, 4.2);
+    this.sceneGroup.add(keyLight);
+    const rimLight = new THREE.DirectionalLight('#cfe2f5', 0.65);
+    rimLight.position.set(-3.2, 2.2, 1.5);
+    this.sceneGroup.add(rimLight);
     this.syncCharacterFromProfile();
     this.sceneGroup.visible = false;
 
@@ -126,7 +134,8 @@ export class CustomizeScreen {
       meadow: 'terrain_meadow.png',
       snow: 'terrain_snow.png',
       sand: 'terrain_sand.png',
-      concrete: 'terrain_concrete.png'
+      concrete: 'terrain_concrete.png',
+      rubble: 'terrain_rubble.png'
     };
     const mat = this.platformMesh.material as THREE.MeshStandardMaterial;
     mat.map = this.assetLoader.cloneRepeated(texMap[this.backdrop], 2, 2);
@@ -147,12 +156,12 @@ export class CustomizeScreen {
         </div>
         <div style="display:flex;flex-direction:column;gap:8px;">
           <div class="pill-row" style="margin:0;">
-            ${(['stand', 'crouch', 'prone'] as Stance[])
+            ${(['stand', 'crouch', 'kneel', 'prone'] as Stance[])
               .map((st) => `<button class="pill ${this.pose === st ? 'active' : ''}" data-pose="${st}">${st}</button>`)
               .join('')}
           </div>
           <div class="pill-row" style="margin:0;">
-            ${(['forest', 'meadow', 'snow', 'sand', 'concrete'] as const)
+            ${(['forest', 'meadow', 'snow', 'sand', 'concrete', 'rubble'] as const)
               .map((bg) => `<button class="pill ${this.backdrop === bg ? 'active' : ''}" data-bg="${bg}">${bg}</button>`)
               .join('')}
           </div>
@@ -162,10 +171,11 @@ export class CustomizeScreen {
         <div class="panel-title" style="margin-bottom:4px;"><span>Customize Studio</span></div>
         <div class="pill-row">
           <button class="pill ${this.activeTab === 'camo' ? 'active' : ''}" data-tab="camo">5-Zone Camo</button>
+          <button class="pill ${this.activeTab === 'presets' ? 'active' : ''}" data-tab="presets">Presets</button>
           <button class="pill ${this.activeTab === 'rifles' ? 'active' : ''}" data-tab="rifles">Rifles</button>
           <button class="pill ${this.activeTab === 'attachments' ? 'active' : ''}" data-tab="attachments">Attachments</button>
           <button class="pill ${this.activeTab === 'finishes' ? 'active' : ''}" data-tab="finishes">Finishes</button>
-          <button class="pill ${this.activeTab === 'gear' ? 'active' : ''}" data-tab="gear">Field Gear</button>
+          <button class="pill ${this.activeTab === 'gear' ? 'active' : ''}" data-tab="gear">Optics & Gear</button>
         </div>
         ${this.renderTabContent(unlockAll)}
       </div>
@@ -221,6 +231,35 @@ export class CustomizeScreen {
         </div>
       `;
     }
+    if (this.activeTab === 'presets') {
+      return `
+        <p style="font-size:12px;color:var(--muted);margin:0 0 10px;">
+          Save & switch full 5-zone ghillie + rifle loadouts in one click. All unlocks remain fair & non-pay-to-win.
+        </p>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${p.loadoutPresets
+            .map((pr, idx) => {
+              const sw = CAMO_PRESETS.find((c) => c.id === pr.camoLoadout.body)?.swatch ?? '#555';
+              return `<div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <div style="display:flex;gap:10px;align-items:center;">
+                    <div class="swatch" style="background:${sw}"></div>
+                    <div>
+                      <h4>Slot ${idx + 1}: ${pr.name}</h4>
+                      <p>${pr.selectedRifle.toUpperCase()} · ${pr.camoLoadout.body.replace('_', ' ')}</p>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    <button class="pill active" data-preset-load="${idx}">Load</button>
+                    <button class="pill" data-preset-save="${idx}">Save</button>
+                  </div>
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+      `;
+    }
     if (this.activeTab === 'rifles') {
       return RIFLES_CONFIG.map((r) => {
         const unlocked = unlockAll || p.level >= r.unlockLevel;
@@ -252,14 +291,27 @@ export class CustomizeScreen {
         </div>`;
       }).join('');
     }
-    return FIELD_GEAR_CONFIG.map((g) => {
-      const unlocked = unlockAll || p.level >= g.unlockLevel;
-      const eq = p.selectedFieldGear.includes(g.id);
-      return `<div class="card ${eq ? 'selected' : ''}" style="opacity:${unlocked ? 1 : 0.5}" data-gear="${unlocked ? g.id : ''}">
-        <h4>${eq ? '✓ ' : ''}${g.name} <span class="badge">${unlocked ? g.slot : `LVL ${g.unlockLevel}`}</span></h4>
-        <p>${g.desc}</p>
-      </div>`;
-    }).join('');
+    return `
+      <div style="margin-bottom:12px;">
+        <div style="font-size:11px;color:var(--khaki);letter-spacing:1px;margin-bottom:6px;">SCOPE RETICLE OPTIC</div>
+        <div class="pill-row">
+          ${(['mildot', 'bdc', 'nvg'] as ReticleStyle[])
+            .map(
+              (rt) =>
+                `<button class="pill ${p.settings.reticleStyle === rt ? 'active' : ''}" data-reticle="${rt}">${rt === 'mildot' ? 'Mil-Dot' : rt === 'bdc' ? 'BDC Drop' : 'Low-Light NVG'}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+      ${FIELD_GEAR_CONFIG.map((g) => {
+        const unlocked = unlockAll || p.level >= g.unlockLevel;
+        const eq = p.selectedFieldGear.includes(g.id);
+        return `<div class="card ${eq ? 'selected' : ''}" style="opacity:${unlocked ? 1 : 0.5}" data-gear="${unlocked ? g.id : ''}">
+          <h4>${eq ? '✓ ' : ''}${g.name} <span class="badge">${unlocked ? g.slot : `LVL ${g.unlockLevel}`}</span></h4>
+          <p>${g.desc}</p>
+        </div>`;
+      }).join('')}
+    `;
   }
 
   private bindTabEvents(): void {
@@ -313,6 +365,26 @@ export class CustomizeScreen {
         p.selectedFinish = c.getAttribute('data-finish') as FinishId;
         this.storage.save();
         this.syncCharacterFromProfile();
+        this.render();
+      })
+    );
+    this.el.querySelectorAll('[data-preset-load]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.storage.applyLoadoutPreset(Number(b.getAttribute('data-preset-load')));
+        this.syncCharacterFromProfile();
+        this.render();
+      })
+    );
+    this.el.querySelectorAll('[data-preset-save]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.storage.saveLoadoutToPreset(Number(b.getAttribute('data-preset-save')));
+        this.render();
+      })
+    );
+    this.el.querySelectorAll('[data-reticle]').forEach((b) =>
+      b.addEventListener('click', () => {
+        p.settings.reticleStyle = b.getAttribute('data-reticle') as ReticleStyle;
+        this.storage.save();
         this.render();
       })
     );

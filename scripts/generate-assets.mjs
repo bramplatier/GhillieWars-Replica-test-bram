@@ -372,14 +372,58 @@ generatePBRTriplet('terrain_snow', 303, 1.5, (_u, _v, n1, n2, micro) => {
   };
 });
 
-generatePBRTriplet('terrain_sand', 404, 2.1, (u, v, n1, n2, micro) => {
-  const ripple = Math.sin((u * 18 + n1 * 1.8 + v * 2.0) * Math.PI * 2) * 0.5 + 0.5;
-  const base = mixRGB([178, 156, 118], [216, 194, 152], n1 * 0.5 + ripple * 0.5);
-  const speckle = (micro - 0.5) * 20 + (n2 - 0.5) * 14;
+generatePBRTriplet('terrain_sand', 404, 1.45, (u, v, n1, n2, micro) => {
+  const ripple = Math.sin((u * 10 + n1 * 2.2 + v * 1.4) * Math.PI * 2) * 0.5 + 0.5;
+  const base = mixRGB([184, 164, 126], [212, 192, 152], n1 * 0.72 + ripple * 0.28);
+  const speckle = (micro - 0.5) * 18 + (n2 - 0.5) * 12;
   return {
-    rgb: [base[0] + speckle, base[1] + speckle * 0.94, base[2] + speckle * 0.84],
-    h: ripple * 0.5 + n1 * 0.3 + micro * 0.2,
-    r: 0.85 + micro * 0.12
+    rgb: [base[0] + speckle, base[1] + speckle * 0.94, base[2] + speckle * 0.85],
+    h: ripple * 0.25 + n1 * 0.45 + micro * 0.3,
+    r: 0.88 + micro * 0.1
+  };
+});
+
+// Wet dark woodland mud / shoreline loam (lower roughness for realistic sheen!)
+generatePBRTriplet('terrain_mud', 454, 3.0, (_u, _v, n1, n2, micro, ridge) => {
+  const mudBase = mixRGB([54, 44, 32], [88, 70, 50], n1 * 0.65 + n2 * 0.35);
+  const puddle = Math.max(0, (0.42 - n1) * 2.4);
+  const grit = (micro - 0.5) * 14 + (ridge - 0.5) * 10;
+  return {
+    rgb: [
+      mudBase[0] * (1 - puddle * 0.32) + grit,
+      mudBase[1] * (1 - puddle * 0.32) + grit * 0.9,
+      mudBase[2] * (1 - puddle * 0.28) + grit * 0.8
+    ],
+    h: n1 * 0.5 + ridge * 0.25 + micro * 0.25,
+    r: Math.max(0.18, 0.76 - puddle * 0.54 + micro * 0.1)
+  };
+});
+
+// Weathered timber planks for cabins, barns, watchtowers & bridges
+generatePBRTriplet('terrain_wood', 477, 3.1, (u, v, n1, n2, micro) => {
+  const plank = Math.floor(v * 6);
+  const seam = Math.min((v * 6) % 1, 1 - ((v * 6) % 1)) < 0.045 ? 0.52 : 1.0;
+  const grain = Math.sin((v * 58 + n1 * 3.4 + plank * 1.7) * Math.PI * 2) * 0.5 + 0.5;
+  const shade = 0.86 + ((plank * 37) % 10) * 0.028;
+  const col = mixRGB([96, 74, 52], [142, 112, 78], grain * 0.55 + n2 * 0.45);
+  return {
+    rgb: [col[0] * seam * shade, col[1] * seam * shade, col[2] * seam * shade],
+    h: (grain * 0.35 + n2 * 0.35 + micro * 0.3) * seam,
+    r: 0.76 + (1 - grain) * 0.18
+  };
+});
+
+// Cracked brick/asphalt/concrete urban rubble for Destroyed City
+generatePBRTriplet('terrain_rubble', 491, 4.4, (u, v, n1, n2, micro, ridge) => {
+  const cell = voronoiEdgeTile(u + n1 * 0.05, v + n2 * 0.05, 9, 499);
+  const ash = mixRGB([78, 76, 72], [134, 130, 122], ridge * 0.45 + micro * 0.35 + n1 * 0.2);
+  const brick = n2 > 0.68 && cell > 0.22 ? mixRGB(ash, [138, 78, 56], 0.58) : ash;
+  const moss = n1 < 0.34 && cell < 0.3 ? mixRGB(brick, [74, 92, 54], 0.45) : brick;
+  const ao = 0.52 + cell * 0.48;
+  return {
+    rgb: [moss[0] * ao, moss[1] * ao, moss[2] * ao],
+    h: (ridge * 0.45 + cell * 0.35 + micro * 0.2),
+    r: 0.8 + (1 - cell) * 0.16
   };
 });
 
@@ -678,6 +722,258 @@ function genSnowTuft() {
   writePNG(path.join(TEX_DIR, 'snow_tuft.png'), S, S, c.data);
 }
 
+// Tangled thorny bramble bush (prime prone ambush cover!)
+function genBrambleBush() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6161);
+  // Arching woody thorny canes
+  for (let b = 0; b < 22; b++) {
+    const x0 = S * 0.5 + (rng() - 0.5) * 200;
+    const a = -Math.PI * 0.5 + (rng() - 0.5) * 1.55;
+    const len = 210 + rng() * 230;
+    const curve = (rng() - 0.5) * 1.1;
+    c.drawBlade(x0, S - 6, a, len, 9 + rng() * 6, 2.2, curve, [64, 48, 34], [84, 62, 42], 0.96);
+    // Small sharp thorns along cane
+    for (let k = 2; k < 14; k++) {
+      const t = k / 14;
+      const sx = x0 + Math.cos(a) * len * t - Math.sin(a) * curve * t * t * len * 0.36;
+      const sy = S - 6 + Math.sin(a) * len * t + Math.cos(a) * curve * t * t * len * 0.36;
+      const ta = a + (k % 2 === 0 ? 1.15 : -1.15);
+      c.drawBlade(sx, sy, ta, 16 + rng() * 10, 4.5, 0.8, 0.1, [92, 68, 46], [122, 88, 56], 0.95);
+    }
+  }
+  // Dense dark serrated blackberry-style leaf clusters
+  for (let i = 0; i < 340; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.pow(rng(), 0.62) * 214;
+    const cx = S * 0.5 + Math.cos(a) * r;
+    const cy = S * 0.56 + Math.sin(a) * r * 0.78;
+    if (cy > S - 8 || cy < 18 || cx < 12 || cx > S - 12) continue;
+    const shade = 0.58 + (1 - cy / S) * 0.45 + (rng() - 0.5) * 0.18;
+    const berry = rng() < 0.045;
+    if (berry) {
+      c.drawDisc(cx, cy, 5, 5, 0, [34, 24, 38], 0.95);
+    } else {
+      const tint = rng() < 0.18;
+      c.drawLeaf(
+        cx, cy, 17 + rng() * 16, 10 + rng() * 7, rng() * Math.PI * 2,
+        tint ? [78 * shade, 54 * shade, 32 * shade] : [38 * shade, 64 * shade, 28 * shade],
+        tint ? [118 * shade, 78 * shade, 42 * shade] : [78 * shade, 114 * shade, 46 * shade],
+        0.97
+      );
+    }
+  }
+  writePNG(path.join(TEX_DIR, 'bramble_bush.png'), S, S, c.data);
+}
+
+// Prickly dry-olive thorn scrub shrub
+function genThornShrub() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6262);
+  for (let b = 0; b < 32; b++) {
+    const x0 = S * 0.5 + (rng() - 0.5) * 180;
+    const a = -Math.PI * 0.5 + (rng() - 0.5) * 1.65;
+    const len = 180 + rng() * 240;
+    const curve = (rng() - 0.5) * 0.75;
+    c.drawBlade(x0, S - 4, a, len, 7 + rng() * 5, 1.5, curve, [84, 72, 50], [116, 98, 66], 0.96);
+    for (let k = 2; k < 16; k++) {
+      const t = k / 16;
+      const sx = x0 + Math.cos(a) * len * t - Math.sin(a) * curve * t * t * len * 0.36;
+      const sy = S - 4 + Math.sin(a) * len * t + Math.cos(a) * curve * t * t * len * 0.36;
+      for (const side of [-1, 1]) {
+        const na = a + side * (0.55 + rng() * 0.55);
+        c.drawLeaf(sx + Math.cos(na) * 14, sy + Math.sin(na) * 14, 15 + rng() * 14, 5.5 + rng() * 3, na, [68, 76, 40], [116, 118, 64], 0.95);
+      }
+    }
+  }
+  writePNG(path.join(TEX_DIR, 'thorn_shrub.png'), S, S, c.data);
+}
+
+// Broad woodland bracken fern (warmer olive/bronze distinct from fern_cluster)
+function genFernBroad() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6363);
+  for (let s = 0; s < 6; s++) {
+    const x0 = S * 0.5 + (rng() - 0.5) * 110;
+    const a = -Math.PI * 0.5 + (rng() - 0.5) * 1.35;
+    const len = 250 + rng() * 215;
+    const curve = (a > -Math.PI * 0.5 ? 1 : -1) * (0.28 + rng() * 0.42);
+    c.drawBlade(x0, S - 6, a, len, 8.5, 2, curve, [64, 72, 32], [118, 126, 52], 0.98);
+    const dx0 = Math.cos(a);
+    const dy0 = Math.sin(a);
+    const nx = -dy0;
+    const ny = dx0;
+    for (let k = 3; k < 20; k++) {
+      const t = k / 20;
+      const sx = x0 + dx0 * len * t + nx * curve * t * t * len * 0.36;
+      const sy = S - 6 + dy0 * len * t + ny * curve * t * t * len * 0.36;
+      const leafL = (62 * Math.sin(t * Math.PI) + 14) * (0.85 + rng() * 0.25);
+      const autumnTip = t > 0.72 || rng() < 0.14;
+      for (const side of [-1, 1]) {
+        const la = a + side * 1.18;
+        c.drawLeaf(
+          sx + Math.cos(la) * leafL * 0.62,
+          sy + Math.sin(la) * leafL * 0.62,
+          leafL * 0.85,
+          15,
+          la,
+          autumnTip ? [112, 92, 38] : [58, 84, 34],
+          autumnTip ? [162, 134, 58] : [116, 144, 56],
+          0.97
+        );
+      }
+    }
+  }
+  writePNG(path.join(TEX_DIR, 'fern_broad.png'), S, S, c.data);
+}
+
+// Creeping ivy & woodland moss ground carpet decal
+function genIvyMossPatch() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6464);
+  for (let i = 0; i < 42; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.pow(rng(), 0.72) * 185;
+    const mx = S * 0.5 + Math.cos(a) * r;
+    const my = S * 0.5 + Math.sin(a) * r;
+    const shade = 0.72 + rng() * 0.38;
+    c.drawDisc(mx, my, 24 + rng() * 36, 18 + rng() * 32, rng() * Math.PI, [54 * shade, 86 * shade, 36 * shade], 0.72);
+  }
+  for (let v = 0; v < 12; v++) {
+    const a0 = rng() * Math.PI * 2;
+    const len = 140 + rng() * 100;
+    const cx = S * 0.5;
+    const cy = S * 0.5;
+    c.drawBlade(cx, cy, a0, len, 6, 1.5, (rng() - 0.5) * 0.85, [52, 68, 34], [64, 88, 42], 0.92);
+    for (let k = 1; k < 12; k++) {
+      const t = k / 12;
+      const lx = cx + Math.cos(a0) * len * t + (rng() - 0.5) * 26;
+      const ly = cy + Math.sin(a0) * len * t + (rng() - 0.5) * 26;
+      c.drawLeaf(lx, ly, 16 + rng() * 12, 11 + rng() * 6, rng() * Math.PI * 2, [40, 74, 30], [82, 128, 52], 0.96);
+    }
+  }
+  writePNG(path.join(TEX_DIR, 'ivy_moss_patch.png'), S, S, c.data);
+}
+
+// Fallen amber/russet woodland leaf litter & small twigs ground decal
+function genDeadLeavesPatch() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6565);
+  for (let t = 0; t < 14; t++) {
+    const x0 = S * 0.5 + (rng() - 0.5) * 240;
+    const y0 = S * 0.5 + (rng() - 0.5) * 240;
+    c.drawBlade(x0, y0, rng() * Math.PI * 2, 48 + rng() * 88, 5.5, 2, (rng() - 0.5) * 0.5, [76, 56, 38], [104, 78, 52], 0.9);
+  }
+  for (let i = 0; i < 240; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.pow(rng(), 0.65) * 218;
+    const lx = S * 0.5 + Math.cos(a) * r;
+    const ly = S * 0.5 + Math.sin(a) * r;
+    const palette = rng();
+    const bCol = palette < 0.35 ? [112, 70, 34] : palette < 0.7 ? [132, 92, 42] : [86, 66, 38];
+    const tCol = palette < 0.35 ? [168, 108, 46] : palette < 0.7 ? [184, 142, 66] : [126, 98, 54];
+    c.drawLeaf(lx, ly, 12 + rng() * 14, 7 + rng() * 6, rng() * Math.PI * 2, bCol, tCol, 0.93);
+  }
+  writePNG(path.join(TEX_DIR, 'dead_leaves_patch.png'), S, S, c.data);
+}
+
+// Tall wetland / coastal reeds with cattail plumes
+function genReedsTall() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6666);
+  for (let i = 0; i < 52; i++) {
+    const x0 = S * 0.5 + (rng() - 0.5) * 290;
+    const a = -Math.PI * 0.5 + (rng() - 0.5) * 0.58;
+    const len = 290 + rng() * 205;
+    const curve = (rng() - 0.5) * 0.52;
+    const tone = rng();
+    const bCol = tone > 0.4 ? [88, 98, 48] : [118, 104, 58];
+    const tCol = tone > 0.4 ? [166, 162, 92] : [206, 186, 122];
+    c.drawBlade(x0, S - 2, a, len, 10 + rng() * 6, 1.8, curve, bCol, tCol, 0.98);
+    if (rng() < 0.24) {
+      const cx = x0 + Math.cos(a) * len * 0.84 - Math.sin(a) * curve * 0.7 * 0.7 * len * 0.36;
+      const cy = S - 2 + Math.sin(a) * len * 0.84 + Math.cos(a) * curve * 0.7 * 0.7 * len * 0.36;
+      c.drawBlade(cx, cy, a, 58, 15, 13, 0, [78, 52, 32], [108, 72, 42], 0.98);
+    }
+  }
+  writePNG(path.join(TEX_DIR, 'reeds_tall.png'), S, S, c.data);
+}
+
+// Young bushy pine sapling with low needles down to the forest floor
+function genSaplingPine() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6767);
+  c.drawBlade(S * 0.5, S - 4, -Math.PI * 0.5, 450, 18, 4, 0, [74, 58, 42], [68, 86, 48], 0.98);
+  for (let tier = 0; tier < 14; tier++) {
+    const t = tier / 13;
+    const y = S - 26 - t * 405;
+    const span = (195 * (1 - t * 0.72) + 32);
+    for (const side of [-1, 1]) {
+      const ba = -Math.PI * 0.5 + side * (1.28 - t * 0.38) + (rng() - 0.5) * 0.14;
+      c.drawBlade(S * 0.5, y, ba, span, 11, 2, side * -0.18, [64, 54, 40], [50, 76, 38], 0.96);
+      for (let k = 1; k < 18; k++) {
+        const u = k / 18;
+        const nx = S * 0.5 + Math.cos(ba) * span * u;
+        const ny = y + Math.sin(ba) * span * u;
+        const sun = 0.65 + u * 0.35 + t * 0.18;
+        for (const s2 of [-1, 1]) {
+          c.drawBlade(nx, ny, ba + s2 * (0.6 + rng() * 0.4), 24 + rng() * 24, 8, 1.5, 0, [36 * sun, 64 * sun, 34 * sun], [76 * sun, 112 * sun, 52 * sun], 0.96);
+        }
+      }
+    }
+  }
+  writePNG(path.join(TEX_DIR, 'sapling_pine.png'), S, S, c.data);
+}
+
+// Autumn leaves & dead bracken ghillie tuft card
+function genAutumnTuft() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6868);
+  for (let i = 0; i < 88; i++) {
+    const x0 = S * 0.5 + (rng() - 0.5) * 265;
+    const y0 = S - 4 - rng() * 22;
+    const angle = -Math.PI * 0.5 + (rng() - 0.5) * 1.35;
+    const len = 165 + rng() * 285;
+    const v = rng();
+    const bCol = v < 0.4 ? [108, 62, 32] : v < 0.78 ? [126, 92, 42] : [76, 82, 38];
+    const tCol = v < 0.4 ? [184, 104, 42] : v < 0.78 ? [196, 146, 58] : [132, 126, 58];
+    c.drawBlade(x0, y0, angle, len, 13 + rng() * 14, 2.2, (rng() - 0.5) * 0.72, bCol, tCol, 0.98);
+  }
+  for (let i = 0; i < 95; i++) {
+    const cx = S * 0.5 + (rng() - 0.5) * 320;
+    const cy = S * 0.25 + rng() * 340;
+    const r = rng();
+    c.drawLeaf(cx, cy, 20 + rng() * 16, 11 + rng() * 7, rng() * Math.PI * 2, r < 0.5 ? [124, 68, 30] : [142, 106, 40], r < 0.5 ? [196, 112, 46] : [206, 162, 66], 0.96);
+  }
+  writePNG(path.join(TEX_DIR, 'autumn_tuft.png'), S, S, c.data);
+}
+
+// Urban rubble & dusty debris camo strips for Destroyed City
+function genUrbanRubbleStrips() {
+  const S = 512;
+  const c = createCanvasBuffer(S);
+  const rng = mulberry32(6969);
+  for (let i = 0; i < 96; i++) {
+    const x0 = S * 0.5 + (rng() - 0.5) * 280;
+    const y0 = S - 4 - rng() * 28;
+    const angle = -Math.PI * 0.5 + (rng() - 0.5) * 1.25;
+    const len = 155 + rng() * 285;
+    const d = rng();
+    const bCol = d < 0.55 ? [74, 72, 68] : d < 0.82 ? [108, 72, 54] : [52, 54, 56];
+    const tCol = d < 0.55 ? [146, 142, 134] : d < 0.82 ? [156, 108, 82] : [98, 102, 104];
+    c.drawBlade(x0, y0, angle, len, 13 + rng() * 22, 3 + rng() * 5, (rng() - 0.5) * 0.68, bCol, tCol, 0.98);
+  }
+  writePNG(path.join(TEX_DIR, 'urban_rubble_strips.png'), S, S, c.data);
+}
+
 genGrassTuft();
 genDryGrassTuft();
 genWildflowerTuft();
@@ -688,9 +984,280 @@ genPineCanopy();
 genOakCanopy();
 genRockStrips();
 genSnowTuft();
+genBrambleBush();
+genThornShrub();
+genFernBroad();
+genIvyMossPatch();
+genDeadLeavesPatch();
+genReedsTall();
+genSaplingPine();
+genAutumnTuft();
+genUrbanRubbleStrips();
 
 // ---------------------------------------------------------------------------
-// 3. Audio manifest refresh (preserve existing WAV files)
+// 3. Deterministic 44.1kHz 16-bit Mono WAV Audio Synthesis (new v4 sounds)
+// ---------------------------------------------------------------------------
+const SR = 44100;
+
+function writeWAV(filePath, samples) {
+  const numSamples = samples.length;
+  const buf = Buffer.alloc(44 + numSamples * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + numSamples * 2, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(SR, 24);
+  buf.writeUInt32LE(SR * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(numSamples * 2, 40);
+  for (let i = 0; i < numSamples; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    buf.writeInt16LE(Math.round(s * 32767), 44 + i * 2);
+  }
+  fs.writeFileSync(filePath, buf);
+}
+
+function synthAudioAssets() {
+  console.log('Synthesizing v4 spatial & environmental 44.1kHz WAV assets...');
+  const rng = mulberry32(8080);
+  const noise = () => rng() * 2 - 1;
+
+  // Footstep: dry leaves crinkle
+  {
+    const len = Math.floor(SR * 0.28);
+    const out = new Float32Array(len);
+    let hp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const env = Math.sin(Math.min(1, t / 0.04) * Math.PI * 0.5) * Math.exp(-t * 14);
+      const crunch = (Math.sin(t * 95) * 0.5 + 0.5) > 0.65 ? 1.5 : 0.45;
+      const w = noise();
+      hp = w - hp * 0.62;
+      out[i] = hp * env * crunch * 0.42;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'footstep_leaves.wav'), out);
+  }
+
+  // Footstep: wet mud squelch
+  {
+    const len = Math.floor(SR * 0.32);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const thud = Math.sin(t * Math.PI * 2 * (95 - t * 140)) * Math.exp(-t * 20) * 0.55;
+      lp += 0.16 * (noise() - lp);
+      const squelch = lp * Math.sin(Math.min(1, t / 0.16) * Math.PI) * (0.6 + 0.4 * Math.sin(t * 120)) * 0.85;
+      out[i] = (thud + squelch) * 0.6;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'footstep_mud.wav'), out);
+  }
+
+  // Footstep: soft sand shift
+  {
+    const len = Math.floor(SR * 0.28);
+    const out = new Float32Array(len);
+    let lp = 0;
+    let hp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const w = noise();
+      lp += 0.22 * (w - lp);
+      hp = w - hp * 0.8;
+      const env = Math.sin(Math.min(1, t / 0.05) * Math.PI * 0.5) * Math.exp(-t * 12);
+      out[i] = (lp * 0.4 + hp * 0.24) * env * 0.55;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'footstep_sand.wav'), out);
+  }
+
+  // Footstep: hollow wood plank
+  {
+    const len = Math.floor(SR * 0.24);
+    const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const body =
+        Math.sin(t * Math.PI * 2 * 148) * Math.exp(-t * 26) * 0.6 +
+        Math.sin(t * Math.PI * 2 * 290) * Math.exp(-t * 36) * 0.35 +
+        noise() * Math.exp(-t * 80) * 0.25;
+      out[i] = body * 0.68;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'footstep_wood.wav'), out);
+  }
+
+  // Footstep: damped metal plate / grate
+  {
+    const len = Math.floor(SR * 0.3);
+    const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const clang =
+        Math.sin(t * Math.PI * 2 * 310) * Math.exp(-t * 20) * 0.42 +
+        Math.sin(t * Math.PI * 2 * 645) * Math.exp(-t * 28) * 0.28 +
+        Math.sin(t * Math.PI * 2 * 1120) * Math.exp(-t * 38) * 0.14 +
+        noise() * Math.exp(-t * 65) * 0.22;
+      out[i] = clang * 0.58;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'footstep_metal.wav'), out);
+  }
+
+  // Twig snap (sharp unmistakable dry crack!)
+  {
+    const len = Math.floor(SR * 0.22);
+    const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const crack1 = noise() * Math.exp(-t * 95) * 0.9;
+      const body = Math.sin(t * Math.PI * 2 * (1450 - t * 2800)) * Math.exp(-t * 62) * 0.55;
+      const crack2 = t > 0.018 ? noise() * Math.exp(-(t - 0.018) * 110) * 0.55 : 0;
+      out[i] = (crack1 + body + crack2) * 0.72;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'twig_snap.wav'), out);
+  }
+
+  // Bush rustle (layered leaf sweep)
+  {
+    const len = Math.floor(SR * 0.55);
+    const out = new Float32Array(len);
+    let lp = 0;
+    let prev = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const env = Math.sin(Math.min(1, t / 0.12) * Math.PI * 0.5) * Math.exp(-Math.max(0, t - 0.12) * 6.5);
+      const flutter = 0.55 + 0.45 * Math.sin(t * 58 + Math.sin(t * 17) * 2.0);
+      const w = noise();
+      const hp = w - prev * 0.74;
+      prev = w;
+      lp += 0.35 * (hp - lp);
+      out[i] = lp * env * flutter * 0.65;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'bush_rustle.wav'), out);
+  }
+
+  // Rain loop (3s seamless filtered rain patter + droplet pops)
+  {
+    const len = SR * 3;
+    const out = new Float32Array(len);
+    let lp = 0;
+    let prev = 0;
+    for (let i = 0; i < len; i++) {
+      const w = noise();
+      const hp = w - prev * 0.68;
+      prev = w;
+      lp += 0.28 * (hp - lp);
+      const drop = rng() < 0.0022 ? (rng() * 0.75 + 0.25) * (rng() > 0.5 ? 1 : -1) : 0;
+      out[i] = lp * 0.32 + drop * 0.35;
+    }
+    // Crossfade last 0.1s into start for seamless looping
+    const cf = Math.floor(SR * 0.1);
+    for (let i = 0; i < cf; i++) {
+      const t = i / cf;
+      out[i] = out[i] * t + out[len - cf + i] * (1 - t);
+    }
+    writeWAV(path.join(AUDIO_DIR, 'rain_loop.wav'), out);
+  }
+
+  // Distant woodland birds (4s with natural calm pauses)
+  {
+    const len = SR * 4;
+    const out = new Float32Array(len);
+    const chirps = [
+      { start: 0.35, dur: 0.11, f0: 2950, f1: 3820 },
+      { start: 0.52, dur: 0.09, f0: 3350, f1: 4180 },
+      { start: 1.85, dur: 0.14, f0: 2450, f1: 1920 },
+      { start: 2.08, dur: 0.12, f0: 2700, f1: 3450 },
+      { start: 3.15, dur: 0.1, f0: 3100, f1: 2620 }
+    ];
+    for (const c of chirps) {
+      const s0 = Math.floor(c.start * SR);
+      const d = Math.floor(c.dur * SR);
+      let phase = 0;
+      for (let k = 0; k < d && s0 + k < len; k++) {
+        const u = k / d;
+        const freq = lerp(c.f0, c.f1, u) + Math.sin(u * Math.PI * 10) * 140;
+        phase += (Math.PI * 2 * freq) / SR;
+        const env = Math.sin(u * Math.PI);
+        out[s0 + k] += Math.sin(phase) * env * 0.16;
+      }
+    }
+    writeWAV(path.join(AUDIO_DIR, 'birds_ambient.wav'), out);
+  }
+
+  // Waterfall loop (3s roaring water cascade)
+  {
+    const len = SR * 3;
+    const out = new Float32Array(len);
+    let lp1 = 0;
+    let lp2 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = noise();
+      lp1 += 0.045 * (w - lp1);
+      lp2 += 0.25 * (w - lp2);
+      out[i] = lp1 * 0.85 + lp2 * 0.28;
+    }
+    const cf = Math.floor(SR * 0.12);
+    for (let i = 0; i < cf; i++) {
+      const t = i / cf;
+      out[i] = out[i] * t + out[len - cf + i] * (1 - t);
+    }
+    writeWAV(path.join(AUDIO_DIR, 'waterfall_loop.wav'), out);
+  }
+
+  // Distant urban/canyon rifle slapback echo tail
+  {
+    const len = Math.floor(SR * 1.45);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const w = noise();
+      lp += 0.12 * (w - lp);
+      const echo1 = t > 0.04 ? Math.exp(-(t - 0.04) * 3.8) : 0;
+      const echo2 = t > 0.34 ? Math.exp(-(t - 0.34) * 4.5) * 0.55 : 0;
+      const echo3 = t > 0.68 ? Math.exp(-(t - 0.68) * 5.2) * 0.3 : 0;
+      out[i] = lp * (echo1 + echo2 + echo3) * 0.72;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'rifle_echo_urban.wav'), out);
+  }
+
+  // Bipod deploy mechanical click-lock
+  {
+    const len = Math.floor(SR * 0.16);
+    const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const c1 = Math.sin(t * Math.PI * 2 * 1850) * Math.exp(-t * 90) * 0.35;
+      const c2 = t > 0.06 ? Math.sin((t - 0.06) * Math.PI * 2 * 1240) * Math.exp(-(t - 0.06) * 75) * 0.45 : 0;
+      out[i] = c1 + c2 + noise() * Math.exp(-t * 140) * 0.25;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'bipod_deploy.wav'), out);
+  }
+
+  // Vault / mantle fabric scrape & muffled landing thump
+  {
+    const len = Math.floor(SR * 0.38);
+    const out = new Float32Array(len);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      lp += 0.18 * (noise() - lp);
+      const scrape = lp * Math.sin(Math.min(1, t / 0.24) * Math.PI) * 0.55;
+      const thump = t > 0.24 ? Math.sin((t - 0.24) * Math.PI * 2 * 78) * Math.exp(-(t - 0.24) * 26) * 0.5 : 0;
+      out[i] = (scrape + thump) * 0.72;
+    }
+    writeWAV(path.join(AUDIO_DIR, 'vault_cloth.wav'), out);
+  }
+}
+
+synthAudioAssets();
+
+// ---------------------------------------------------------------------------
+// 4. Refresh Asset Manifest
 // ---------------------------------------------------------------------------
 const manifest = {
   textures: fs.readdirSync(TEX_DIR).filter((f) => f.endsWith('.png')).sort(),
@@ -698,4 +1265,4 @@ const manifest = {
   generatedAt: new Date().toISOString()
 };
 fs.writeFileSync(path.join(AUDIO_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
-console.log(`Done! Generated ${manifest.textures.length} multi-channel PBR & botanical textures.`);
+console.log(`Done! Generated ${manifest.textures.length} PBR/botanical textures and ${manifest.audio.length} WAV audio assets.`);

@@ -168,8 +168,16 @@ export class OpticsOverlay {
     ctx.fillStyle = isNvg ? '#8dffaa' : '#eae7dc';
     ctx.fillText(`ZOOM ${snap.zoomLevel}x`, cx - radius + 12, cy - radius + 24);
     ctx.fillText(`ZERO ${snap.zeroingMeters}m`, cx + radius - 96, cy - radius + 24);
-    ctx.fillStyle = snap.holdingBreath ? '#73e084' : '#c3b27e';
-    ctx.fillText(snap.holdingBreath ? 'BREATH HELD' : 'SHIFT: STEADY', cx - 54, cy + radius - 14);
+    ctx.fillStyle = snap.holdingBreath ? '#73e084' : snap.braceState !== 'none' ? '#6ec477' : '#c3b27e';
+    const stabilityText =
+      snap.braceState === 'bipod'
+        ? 'BIPOD DEPLOYED · SHIFT: BREATH'
+        : snap.braceState === 'braced'
+          ? 'WEAPON BRACED · SHIFT: BREATH'
+          : snap.holdingBreath
+            ? 'BREATH HELD'
+            : 'SHIFT: STEADY';
+    ctx.fillText(stabilityText, cx - (stabilityText.length * 3.4), cy + radius - 14);
     ctx.fillStyle = '#c3b27e';
     const windDeg = ((snap.windDirRad * 180) / Math.PI + 360) % 360;
     ctx.fillText(`WIND ${snap.windSpeed.toFixed(1)} m/s (${Math.round(windDeg)}°)`, cx - 80, cy - radius + 24);

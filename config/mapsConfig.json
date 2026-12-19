@@ -141,6 +141,34 @@
       ]
     },
     {
+      "id": "destroyed_city",
+      "name": "Destroyed City",
+      "subtitle": "5P · 360m · Enterable ruins, sniper windows, rubble & overgrown park",
+      "size": 360,
+      "playableRadius": 162,
+      "defaultCamo": "urban_rubble",
+      "defaultSurface": "rubble",
+      "defaultTime": "overcast",
+      "fogDensity": 0.0044,
+      "waterLevel": -20,
+      "hasWaterfall": false,
+      "hasSnowfall": false,
+      "grassDensity": 12000,
+      "treeCount": 95,
+      "windSpeed": 2.2,
+      "skyTop": "#7c8891",
+      "skyHorizon": "#d2cfc6",
+      "fogColor": "#c0bdb4",
+      "ambientColor": "#b4b0a6",
+      "sunColor": "#f4ead8",
+      "sunIntensity": 2.15,
+      "trinkets": [
+        { "id": "city_t1", "name": "Broken Watch", "x": 0, "z": -24, "hint": "Inside the ruined central hotel lobby" },
+        { "id": "city_t2", "name": "Rusted Helmet", "x": -78, "z": -68, "hint": "Overgrown northwest park crater" },
+        { "id": "city_t3", "name": "Cracked Lens", "x": 42, "z": 20, "hint": "East apartment rooftop perch" }
+      ]
+    },
+    {
       "id": "tutorial",
       "name": "Training Clearing",
       "subtitle": "Interactive Tutorial — Learn the Hunt",

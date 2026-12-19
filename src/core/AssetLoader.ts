@@ -7,7 +7,16 @@ const TEXTURE_FILES = [
   'wildflower_tuft.png',
   'pine_branch.png',
   'fern_cluster.png',
+  'fern_broad.png',
   'bush_foliage.png',
+  'bramble_bush.png',
+  'thorn_shrub.png',
+  'sapling_pine.png',
+  'reeds_tall.png',
+  'ivy_moss_patch.png',
+  'dead_leaves_patch.png',
+  'autumn_tuft.png',
+  'urban_rubble_strips.png',
   'pine_canopy.png',
   'oak_canopy.png',
   'rock_strips.png',
@@ -16,6 +25,9 @@ const TEXTURE_FILES = [
   'bark.png',
   'terrain_meadow.png',
   'terrain_forest.png',
+  'terrain_mud.png',
+  'terrain_wood.png',
+  'terrain_rubble.png',
   'terrain_snow.png',
   'terrain_sand.png',
   'terrain_rock.png',
@@ -26,6 +38,9 @@ const TEXTURE_FILES = [
   'bark_n.png',
   'terrain_meadow_n.png',
   'terrain_forest_n.png',
+  'terrain_mud_n.png',
+  'terrain_wood_n.png',
+  'terrain_rubble_n.png',
   'terrain_snow_n.png',
   'terrain_sand_n.png',
   'terrain_rock_n.png',
@@ -35,6 +50,9 @@ const TEXTURE_FILES = [
   'bark_r.png',
   'terrain_meadow_r.png',
   'terrain_forest_r.png',
+  'terrain_mud_r.png',
+  'terrain_wood_r.png',
+  'terrain_rubble_r.png',
   'terrain_snow_r.png',
   'terrain_sand_r.png',
   'terrain_rock_r.png',
@@ -49,7 +67,15 @@ function isAlphaCardFile(file: string): boolean {
     file.includes('strips') ||
     file.includes('cluster') ||
     file.includes('foliage') ||
-    file.includes('canopy')
+    file.includes('canopy') ||
+    file.includes('bush') ||
+    file.includes('shrub') ||
+    file.includes('fern') ||
+    file.includes('ivy') ||
+    file.includes('leaves') ||
+    file.includes('reeds') ||
+    file.includes('sapling') ||
+    file.includes('patch')
   );
 }
 

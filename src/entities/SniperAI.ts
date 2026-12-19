@@ -1,8 +1,25 @@
 import * as THREE from 'three';
 import { getRifleConfig } from '../core/ConfigData';
 import { computeZeroingPitch, distance3D } from '../physics/Ballistics';
-import { computeConcealment, getBestCamoForSurface, makeUniformCamo } from '../physics/Concealment';
-import type { CamoLoadout, ConcealmentBreakdown, RifleId, Stance, TeamId, Vec3 } from '../types/game';
+import { getWeatherAudioMasking } from '../core/AudioManager';
+import {
+  computeConcealment,
+  computeSpottingChance,
+  getBestCamoForSurface,
+  getEnvironmentVisibilityFactor,
+  makeUniformCamo
+} from '../physics/Concealment';
+import type {
+  CamoLoadout,
+  ConcealmentBreakdown,
+  PlayerRole,
+  RifleId,
+  Stance,
+  TeamId,
+  TimeOfDay,
+  Vec3,
+  WeatherType
+} from '../types/game';
 import type { FoliageSystem } from '../world/FoliageSystem';
 import type { TerrainSystem } from '../world/TerrainSystem';
 import type { ZoneSystem } from '../world/ZoneSystem';
@@ -29,6 +46,7 @@ export class SniperAI {
   yaw = 0;
   stance: Stance = 'crouch';
   team: TeamId = 0;
+  role: PlayerRole = 'none';
   health = 100;
   alive = true;
   rifleId: RifleId = 'm24';
@@ -90,9 +108,21 @@ export class SniperAI {
     this.pickCoverDestination(terrain, zone);
   }
 
-  hearShot(pos: Vec3, radius: number): void {
+  hearShot(pos: Vec3, radius: number, weather: WeatherType = 'clear'): void {
     if (!this.alive) return;
-    if (distance3D(this.position, pos) <= radius) {
+    const maskedRadius = radius * (1 - getWeatherAudioMasking(weather) * 0.45);
+    if (distance3D(this.position, pos) <= maskedRadius) {
+      this.lastKnownEnemyPos = new THREE.Vector3(pos.x, pos.y, pos.z);
+      if (this.state === 'hide_scan') {
+        this.scanYawCenter = Math.atan2(-(pos.x - this.position.x), -(pos.z - this.position.z));
+      }
+    }
+  }
+
+  hearNoise(pos: Vec3, radius: number, weather: WeatherType = 'clear'): void {
+    if (!this.alive) return;
+    const maskedRadius = radius * (1 - getWeatherAudioMasking(weather));
+    if (distance3D(this.position, pos) <= maskedRadius) {
       this.lastKnownEnemyPos = new THREE.Vector3(pos.x, pos.y, pos.z);
       if (this.state === 'hide_scan') {
         this.scanYawCenter = Math.atan2(-(pos.x - this.position.x), -(pos.z - this.position.z));
@@ -113,7 +143,16 @@ export class SniperAI {
     return false;
   }
 
-  getConcealment(terrain: TerrainSystem, foliage: FoliageSystem): ConcealmentBreakdown {
+  getConcealment(
+    terrain: TerrainSystem,
+    foliage: FoliageSystem,
+    weather: WeatherType = 'clear',
+    timeOfDay: TimeOfDay = 'day'
+  ): ConcealmentBreakdown {
+    const shade = Math.max(
+      foliage.getShadeFactor(this.position.x, this.position.z),
+      timeOfDay === 'night' ? 0.88 : timeOfDay === 'dusk' ? 0.56 : timeOfDay === 'overcast' || timeOfDay === 'morning' ? 0.42 : 0.08
+    );
     return computeConcealment({
       loadout: this.camoLoadout,
       surface: terrain.getSurfaceType(this.position.x, this.position.z, this.position.y),
@@ -121,7 +160,9 @@ export class SniperAI {
       speed: this.speed,
       foliageDensity: foliage.getFoliageDensityAt(this.position.x, this.position.z),
       shotExposure: this.shotExposure,
-      glareExposure: this.isAiming ? 0.7 : 0
+      glareExposure: this.isAiming ? 0.7 : 0,
+      shadowFactor: shade,
+      weatherVisibility: getEnvironmentVisibilityFactor(weather, timeOfDay)
     });
   }
 
@@ -133,7 +174,9 @@ export class SniperAI {
     zone: ZoneSystem,
     candidates: AITargetCandidate[],
     observerPos: THREE.Vector3,
-    canFight: boolean
+    canFight: boolean,
+    weather: WeatherType = 'clear',
+    timeOfDay: TimeOfDay = 'day'
   ): FireEvent | null {
     this.shotExposure = Math.max(0, this.shotExposure - dt * 0.45);
     if (!this.alive) {
@@ -154,23 +197,28 @@ export class SniperAI {
     let fireEvent: FireEvent | null = null;
     const eyePos = this.character.getEyeWorldPosition();
 
-    // Detection check honoring genuine concealment score + LOS + scope glare!
+    // Detection check using computeSpottingChance() + TRUE foliage LOS obstruction + weather visibility!
     let spottedTarget: AITargetCandidate | null = null;
     let bestScore = -1;
-    if (canFight) {
-      const diffDetect = this.difficulty === 'ghost' ? 1.25 : this.difficulty === 'hunter' ? 0.95 : 0.72;
+    const weatherVis = getEnvironmentVisibilityFactor(weather, timeOfDay);
+    if (canFight && this.role !== 'hider') {
+      const diffThresh = this.difficulty === 'ghost' ? 0.14 : this.difficulty === 'hunter' ? 0.22 : 0.34;
       for (const c of candidates) {
         if (!c.alive || c.id === this.id) continue;
         if (this.team !== 0 && c.team === this.team) continue;
         const dist = distance3D(eyePos, c.eyePos);
-        if (dist > 280) continue;
+        if (dist > 290 * weatherVis) continue;
 
-        // Effective spot range drops dramatically when target is well-camouflaged & prone!
-        const visibility = 1 - c.concealment.total * 0.84 + (c.isScoped ? 0.35 : 0);
-        const spotRange = 210 * visibility * diffDetect;
-        if (dist > spotRange) continue;
+        // 1. Real foliage obstruction check through bushes, brambles, thorn shrubs, saplings & reeds!
+        const foliageOcc = foliage.getFoliageObstruction(
+          { x: eyePos.x, y: eyePos.y, z: eyePos.z },
+          c.eyePos
+        );
+        const effConc = Math.max(0.02, c.concealment.total - (c.isScoped ? 0.16 : 0));
+        const spotChance = computeSpottingChance(effConc, dist, 'scope', foliageOcc, weatherVis);
+        if (spotChance < diffThresh) continue;
 
-        // Line of sight check
+        // 2. Solid terrain / building / boulder / log / tree trunk LOS check
         const blocked = terrain.raycastSegment(
           { x: eyePos.x, y: eyePos.y, z: eyePos.z },
           c.eyePos,
@@ -178,9 +226,8 @@ export class SniperAI {
         );
         if (blocked && blocked.t < 0.93) continue;
 
-        const score = visibility / Math.max(12, dist);
-        if (score > bestScore) {
-          bestScore = score;
+        if (spotChance > bestScore) {
+          bestScore = spotChance;
           spottedTarget = c;
         }
       }

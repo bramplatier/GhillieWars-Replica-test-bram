@@ -12,6 +12,7 @@ export interface BoxCollider {
   maxZ: number;
   surface: SurfaceType;
   walkableTop?: boolean;
+  vaultable?: boolean;
 }
 
 export interface CylinderCollider {
@@ -20,6 +21,18 @@ export interface CylinderCollider {
   radius: number;
   minY: number;
   maxY: number;
+  surface: SurfaceType;
+  vaultable?: boolean;
+}
+
+export interface LogCollider {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  radius: number;
   surface: SurfaceType;
 }
 
@@ -120,6 +133,17 @@ export function sampleRawTerrainHeight(mapId: MapId, x: number, z: number): numb
       const flatCenter = Math.max(0, 1 - Math.hypot(x, z) / 48);
       return hills * (1 - flatCenter * 0.65);
     }
+    case 'destroyed_city': {
+      // Subtle bombed-out street elevation, plaza crater dips & peripheral park mounds
+      const dist = Math.hypot(x, z);
+      const parkBlend = Math.max(0, Math.min(1, (dist - 88) / 48));
+      const streetMicro = (fbm(x * 0.032, z * 0.032, 612, 2) - 0.5) * 0.35;
+      const crater1 = Math.max(0, 1 - Math.hypot(x - 14, z + 2) / 9.5) * -1.15;
+      const crater2 = Math.max(0, 1 - Math.hypot(x + 28, z + 38) / 11.0) * -1.35;
+      const parkHills = (fbm(x * 0.014, z * 0.014, 623, 3) - 0.42) * 7.5 * parkBlend;
+      const rim = Math.max(0, dist - 122) * 0.16;
+      return streetMicro + crater1 + crater2 + parkHills + rim;
+    }
     case 'shooting_range': {
       // Crisp flat firing lane extending from z = +25 down to z = -1650 with banked side berms
       const laneBerm = Math.max(0, (Math.abs(x) - 55) / 80);
@@ -147,7 +171,8 @@ export function sampleRawSurfaceType(
   switch (mapId) {
     case 'forest_ravine':
       if (slope > 0.42 || height > 9.5) return 'stone';
-      if (height < waterLevel + 1.1) return 'forest_moss';
+      if (height < waterLevel + 0.55) return 'mud';
+      if (height < waterLevel + 1.25) return 'forest_moss';
       if (patch > 0.58) return 'dry_grass';
       if (patch > 0.34) return 'forest_moss';
       return 'forest_dirt';
@@ -166,6 +191,15 @@ export function sampleRawSurfaceType(
       if (height < 2.2) return 'sand';
       if (patch > 0.45) return 'dry_grass';
       return 'meadow_grass';
+    case 'destroyed_city': {
+      // Overgrown park corners (SW & NE) blend natural moss/bramble soil with concrete & urban rubble
+      const parkNW = Math.hypot(x + 78, z + 68) < 52;
+      const parkSE = Math.hypot(x - 78, z - 68) < 52;
+      if (parkNW || parkSE) return patch > 0.52 ? 'dry_grass' : 'forest_moss';
+      if (Math.abs(x) < 12 || Math.abs(z) < 11) return patch > 0.7 ? 'rubble' : 'concrete';
+      if (patch > 0.48) return 'rubble';
+      return 'concrete';
+    }
     case 'tutorial':
       if (Math.hypot(x, z) < 30) return 'dry_grass';
       return patch > 0.5 ? 'dry_grass' : 'forest_moss';
@@ -181,11 +215,17 @@ export class TerrainSystem {
   readonly mesh: THREE.Mesh;
   readonly boxColliders: BoxCollider[] = [];
   readonly cylinderColliders: CylinderCollider[] = [];
+  readonly logColliders: LogCollider[] = [];
   readonly ladders: LadderVolume[] = [];
+  readonly rainWetnessUniform = { value: 0 };
 
   constructor(map: MapConfig, assetLoader: AssetLoader, fogUniforms?: HeightFogUniforms) {
     this.map = map;
     this.mesh = this.buildTerrainMesh(assetLoader, fogUniforms);
+  }
+
+  setRainWetness(amount: number): void {
+    this.rainWetnessUniform.value = Math.max(0, Math.min(1, amount));
   }
 
   getGroundHeight(x: number, z: number): number {
@@ -284,6 +324,29 @@ export class TerrainSystem {
       }
     }
 
+    // Solid fallen log segment colliders (horizontal capsule)
+    for (const log of this.logColliders) {
+      const minY = Math.min(log.ay, log.by) - log.radius;
+      const maxY = Math.max(log.ay, log.by) + log.radius;
+      if (y + height < minY || y > maxY - 0.14) continue;
+      const abx = log.bx - log.ax;
+      const abz = log.bz - log.az;
+      const abLen2 = abx * abx + abz * abz;
+      const t = abLen2 > 1e-6 ? Math.max(0, Math.min(1, ((rx - log.ax) * abx + (rz - log.az) * abz) / abLen2)) : 0;
+      const cx = log.ax + abx * t;
+      const cz = log.az + abz * t;
+      const dx = rx - cx;
+      const dz = rz - cz;
+      const d = Math.hypot(dx, dz);
+      const minDist = log.radius + radius;
+      if (d < minDist) {
+        const nx = d > 1e-4 ? dx / d : 0;
+        const nz = d > 1e-4 ? dz / d : 1;
+        rx = cx + nx * minDist;
+        rz = cz + nz * minDist;
+      }
+    }
+
     for (const b of this.boxColliders) {
       if (y + height < b.minY + 0.05 || y > b.maxY - 0.25) continue;
       const closestX = Math.max(b.minX, Math.min(rx, b.maxX));
@@ -315,6 +378,106 @@ export class TerrainSystem {
   }
 
   /**
+   * Detects a low solid obstacle (stone wall, rubble pile, fallen log, windowsill)
+   * directly ahead that the sniper can vault over with Space.
+   */
+  findVaultableAhead(
+    x: number,
+    footY: number,
+    z: number,
+    fx: number,
+    fz: number
+  ): { destX: number; destY: number; destZ: number; peakY: number } | null {
+    const checkDist = 1.2;
+    const tx = x + fx * checkDist;
+    const tz = z + fz * checkDist;
+
+    for (const log of this.logColliders) {
+      const topY = Math.max(log.ay, log.by) + log.radius;
+      const relH = topY - footY;
+      if (relH < 0.35 || relH > 1.35) continue;
+      const abx = log.bx - log.ax;
+      const abz = log.bz - log.az;
+      const abLen2 = abx * abx + abz * abz;
+      const t = abLen2 > 1e-6 ? Math.max(0, Math.min(1, ((tx - log.ax) * abx + (tz - log.az) * abz) / abLen2)) : 0;
+      const cx = log.ax + abx * t;
+      const cz = log.az + abz * t;
+      if (Math.hypot(tx - cx, tz - cz) < log.radius + 0.65) {
+        const destX = x + fx * (checkDist + 1.05);
+        const destZ = z + fz * (checkDist + 1.05);
+        return {
+          destX,
+          destY: this.getHeight(destX, destZ, footY + 0.6),
+          destZ,
+          peakY: topY + 0.15
+        };
+      }
+    }
+
+    for (const b of this.boxColliders) {
+      if (b.vaultable === false) continue;
+      const relH = b.maxY - footY;
+      if (relH < 0.42 || relH > 1.45) continue;
+      const thickX = b.maxX - b.minX;
+      const thickZ = b.maxZ - b.minZ;
+      if (Math.min(thickX, thickZ) > 2.2) continue;
+      if (tx >= b.minX - 0.35 && tx <= b.maxX + 0.35 && tz >= b.minZ - 0.35 && tz <= b.maxZ + 0.35) {
+        const destX = x + fx * 2.35;
+        const destZ = z + fz * 2.35;
+        return {
+          destX,
+          destY: this.getHeight(destX, destZ, b.maxY),
+          destZ,
+          peakY: b.maxY + 0.18
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Detects valid rifle-bracing cover ahead (low walls, windowsills, logs, stumps, boulders).
+   */
+  hasBraceSupportAhead(
+    x: number,
+    footY: number,
+    z: number,
+    fx: number,
+    fz: number,
+    eyeRelY: number
+  ): boolean {
+    const px = x + fx * 0.95;
+    const pz = z + fz * 0.95;
+    const minTop = footY + Math.max(0.28, eyeRelY - 0.68);
+    const maxTop = footY + eyeRelY + 0.14;
+
+    for (const log of this.logColliders) {
+      const topY = Math.max(log.ay, log.by) + log.radius;
+      if (topY < minTop || topY > maxTop) continue;
+      const abx = log.bx - log.ax;
+      const abz = log.bz - log.az;
+      const abLen2 = abx * abx + abz * abz;
+      const t = abLen2 > 1e-6 ? Math.max(0, Math.min(1, ((px - log.ax) * abx + (pz - log.az) * abz) / abLen2)) : 0;
+      const cx = log.ax + abx * t;
+      const cz = log.az + abz * t;
+      if (Math.hypot(px - cx, pz - cz) < log.radius + 0.72) return true;
+    }
+
+    for (const c of this.cylinderColliders) {
+      if (c.maxY < minTop || c.maxY > maxTop) continue;
+      if (Math.hypot(px - c.x, pz - c.z) < c.radius + 0.85) return true;
+    }
+
+    for (const b of this.boxColliders) {
+      if (b.maxY < minTop || b.maxY > maxTop) continue;
+      if (px >= b.minX - 0.55 && px <= b.maxX + 0.55 && pz >= b.minZ - 0.55 && pz <= b.maxZ + 0.55) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Ray/segment intersection against terrain + solid colliders for bullets & rangefinder.
    */
   raycastSegment(
@@ -339,6 +502,14 @@ export class TerrainSystem {
       if (t !== null && t < bestT) {
         bestT = t;
         bestSurface = cyl.surface;
+      }
+    }
+
+    for (const log of this.logColliders) {
+      const t = segmentLogCapsule(a, b, log);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestSurface = log.surface;
       }
     }
 
@@ -440,17 +611,19 @@ export class TerrainSystem {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('aSplat', new THREE.BufferAttribute(splat, 4));
 
-    // Biome texture quartet
+    // Biome texture quartet (coast_dunes blends meadow & sand without sharp ripple banding!)
     const quartet =
       this.map.id === 'snow_mountains'
         ? ['terrain_snow.png', 'terrain_snow.png', 'terrain_forest.png', 'terrain_rock.png']
         : this.map.id === 'factory_desert'
           ? ['terrain_concrete.png', 'terrain_sand.png', 'terrain_rust.png', 'terrain_rock.png']
           : this.map.id === 'coast_dunes'
-            ? ['terrain_sand.png', 'terrain_meadow.png', 'terrain_forest.png', 'terrain_rock.png']
-            : this.map.id === 'meadows'
-              ? ['terrain_meadow.png', 'terrain_sand.png', 'terrain_forest.png', 'terrain_rock.png']
-              : ['terrain_forest.png', 'terrain_meadow.png', 'terrain_sand.png', 'terrain_rock.png'];
+            ? ['terrain_sand.png', 'terrain_meadow.png', 'terrain_meadow.png', 'terrain_rock.png']
+            : this.map.id === 'destroyed_city'
+              ? ['terrain_concrete.png', 'terrain_rubble.png', 'terrain_forest.png', 'terrain_rock.png']
+              : this.map.id === 'meadows'
+                ? ['terrain_meadow.png', 'terrain_sand.png', 'terrain_forest.png', 'terrain_rock.png']
+                : ['terrain_forest.png', 'terrain_meadow.png', 'terrain_mud.png', 'terrain_rock.png'];
 
     const t0 = assetLoader.getTexture(quartet[0]);
     const t1 = assetLoader.getTexture(quartet[1]);
@@ -463,7 +636,7 @@ export class TerrainSystem {
     const mat = new THREE.MeshStandardMaterial({
       map: t0,
       normalMap: nMap,
-      normalScale: new THREE.Vector2(1.15, 1.15),
+      normalScale: new THREE.Vector2(this.map.id === 'destroyed_city' ? 0.72 : 1.15, this.map.id === 'destroyed_city' ? 0.72 : 1.15),
       roughnessMap: rMap,
       roughness: this.map.id === 'snow_mountains' ? 0.76 : 0.94,
       metalness: 0.02,
@@ -482,6 +655,7 @@ export class TerrainSystem {
       shader.uniforms.uNormRock = { value: nRock };
       shader.uniforms.uTileScale = { value: tileScale };
       shader.uniforms.uWaterLevel = { value: wl };
+      shader.uniforms.uRainWetness = this.rainWetnessUniform;
 
       shader.vertexShader =
         `attribute vec4 aSplat;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\n` +
@@ -494,7 +668,7 @@ export class TerrainSystem {
         );
 
       shader.fragmentShader =
-        `uniform sampler2D uTex0;\nuniform sampler2D uTex1;\nuniform sampler2D uTex2;\nuniform sampler2D uTex3;\nuniform float uTileScale;\nuniform float uWaterLevel;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\n` +
+        `uniform sampler2D uTex0;\nuniform sampler2D uTex1;\nuniform sampler2D uTex2;\nuniform sampler2D uTex3;\nuniform float uTileScale;\nuniform float uWaterLevel;\nuniform float uRainWetness;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\n` +
         shader.fragmentShader.replace(
           '#include <map_fragment>',
           `vec2 wuvMacro = vTerrainWorld.xz * uTileScale;
@@ -504,15 +678,17 @@ export class TerrainSystem {
           vec3 c2 = mix(texture2D(uTex2, wuvMacro).rgb, texture2D(uTex2, wuvMicro).rgb, 0.35);
           vec3 c3 = mix(texture2D(uTex3, wuvMacro).rgb, texture2D(uTex3, wuvMicro).rgb, 0.35);
           vec3 splatCol = c0 * vSplat.r + c1 * vSplat.g + c2 * vSplat.b + c3 * vSplat.a;
-          // Wet darkened shoreline near water level
-          float wetness = uWaterLevel > -15.0 ? smoothstep(uWaterLevel + 1.25, uWaterLevel + 0.05, vTerrainWorld.y) : 0.0;
-          splatCol *= mix(1.0, 0.56, wetness);
+          // Wet darkened shoreline + subtle realistic rain sheen (never glossy plastic!)
+          float shoreWet = uWaterLevel > -15.0 ? smoothstep(uWaterLevel + 1.25, uWaterLevel + 0.05, vTerrainWorld.y) : 0.0;
+          float totalWet = max(shoreWet, uRainWetness * 0.42);
+          splatCol *= mix(1.0, 0.72, totalWet);
           diffuseColor.rgb *= splatCol;`
         ).replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
           float wetR = uWaterLevel > -15.0 ? smoothstep(uWaterLevel + 1.25, uWaterLevel + 0.05, vTerrainWorld.y) : 0.0;
-          roughnessFactor = mix(roughnessFactor, 0.16, wetR);`
+          float totalWetR = max(wetR * 0.85, uRainWetness * 0.58);
+          roughnessFactor = mix(roughnessFactor, 0.36, totalWetR);`
         );
     };
 
@@ -583,6 +759,12 @@ function surfaceTintHex(surface: SurfaceType): string {
       return '#8fa874';
     case 'forest_dirt':
       return '#b09a78';
+    case 'mud':
+      return '#6d5c46';
+    case 'wood':
+      return '#9c7c58';
+    case 'rubble':
+      return '#989288';
     case 'stone':
       return '#9ea4a6';
     case 'snow':
@@ -639,4 +821,35 @@ function segmentCylinder(a: Vec3, b: Vec3, c: CylinderCollider): number | null {
   if (t < 0 || t > 1) return null;
   const hy = a.y + (b.y - a.y) * t;
   return hy >= c.minY && hy <= c.maxY ? t : null;
+}
+
+/**
+ * Segment vs horizontal/angled capsule distance test for solid fallen logs.
+ */
+function segmentLogCapsule(a: Vec3, b: Vec3, log: LogCollider): number | null {
+  const steps = 4;
+  const abx = log.bx - log.ax;
+  const aby = log.by - log.ay;
+  const abz = log.bz - log.az;
+  const abLen2 = abx * abx + aby * aby + abz * abz;
+  const r2 = log.radius * log.radius;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const px = a.x + (b.x - a.x) * t;
+    const py = a.y + (b.y - a.y) * t;
+    const pz = a.z + (b.z - a.z) * t;
+    const u =
+      abLen2 > 1e-6
+        ? Math.max(0, Math.min(1, ((px - log.ax) * abx + (py - log.ay) * aby + (pz - log.az) * abz) / abLen2))
+        : 0;
+    const cx = log.ax + abx * u;
+    const cy = log.ay + aby * u;
+    const cz = log.az + abz * u;
+    const dx = px - cx;
+    const dy = py - cy;
+    const dz = pz - cz;
+    if (dx * dx + dy * dy + dz * dz <= r2) return t;
+  }
+  return null;
 }

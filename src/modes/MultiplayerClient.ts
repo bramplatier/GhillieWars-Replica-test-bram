@@ -2,11 +2,16 @@ import type {
   AttachmentId,
   CamoLoadout,
   FinishId,
+  MapId,
   OnlineMatchInit,
   RemotePlayerRosterEntry,
   RifleId,
+  RoundVoteState,
   Stance,
-  Vec3
+  SurfaceType,
+  TimeOfDay,
+  Vec3,
+  WeatherType
 } from '../types/game';
 
 export interface RoomSummary {
@@ -16,11 +21,14 @@ export interface RoomSummary {
   mapId: string;
   mode: string;
   timeOfDay: string;
+  weather?: WeatherType;
   maxPlayers: number;
   fillBots: boolean;
   durationSeconds: number;
+  roundNumber?: number;
   playerCount: number;
   started: boolean;
+  voteState?: RoundVoteState | null;
   roster: RemotePlayerRosterEntry[];
 }
 
@@ -115,6 +123,9 @@ export class MultiplayerClient {
             }
           }
           if (msg.type === 'room_joined' || msg.type === 'room_updated') {
+            if (msg.type === 'room_joined' && typeof msg.id === 'string' && msg.id) {
+              this.clientId = msg.id;
+            }
             this.currentRoom = msg.room as RoomSummary;
             this.isHost = this.currentRoom.hostId === this.clientId;
           }
@@ -160,12 +171,13 @@ export class MultiplayerClient {
     playerName: string;
     mapId: string;
     mode: string;
-    timeOfDay: string;
+    timeOfDay: TimeOfDay | string;
+    weather?: WeatherType;
     maxPlayers?: number;
     fillBots?: boolean;
     camoLoadout?: CamoLoadout;
   }): void {
-    this.send({ type: 'create_room', maxPlayers: 5, fillBots: true, ...opts });
+    this.send({ type: 'create_room', maxPlayers: 5, fillBots: true, weather: 'clear', ...opts });
   }
 
   joinRoom(code: string, playerName: string, camoLoadout?: CamoLoadout): void {
@@ -176,6 +188,7 @@ export class MultiplayerClient {
     mapId?: string;
     mode?: string;
     timeOfDay?: string;
+    weather?: WeatherType;
     maxPlayers?: number;
     fillBots?: boolean;
     durationSeconds?: number;
@@ -191,8 +204,20 @@ export class MultiplayerClient {
     this.send({ type: 'start_room' });
   }
 
-  nextRound(): void {
-    this.send({ type: 'next_round' });
+  nextRound(mapId?: MapId): void {
+    this.send({ type: 'next_round', mapId });
+  }
+
+  voteMap(mapId: MapId): void {
+    this.send({ type: 'vote_map', mapId });
+  }
+
+  sendEnvEvent(ev: { kind: 'step' | 'rustle' | 'twig_snap' | 'trail'; x: number; y: number; z: number; surface?: SurfaceType; volume?: number; isProne?: boolean }): void {
+    this.send({ type: 'env_event', event: ev });
+  }
+
+  sendRtcSignal(targetId: string, signal: unknown): void {
+    this.send({ type: 'rtc_signal', targetId, signal });
   }
 
   reconnectWithStoredToken(): void {
