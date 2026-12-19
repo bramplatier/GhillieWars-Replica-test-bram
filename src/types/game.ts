@@ -198,7 +198,7 @@ export interface ConcealmentBreakdown {
   movementPenalty: number;
   exposurePenalty: number;
   surface: SurfaceType;
-  label: 'INVISIBLE' | 'CONCEALED' | 'PARTIAL' | 'EXPOSED';
+  label: 'CONCEALED' | 'PARTIAL' | 'EXPOSED';
 }
 
 export interface HitboxSphere {

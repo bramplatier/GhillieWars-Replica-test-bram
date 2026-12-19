@@ -131,9 +131,9 @@ class GhillieWarsApp {
     const forestCfg = getMapConfig('forest_ravine');
     this.engine.applyAtmosphere(forestCfg, 'day', false);
 
-    const terrain = new TerrainSystem(forestCfg, this.assetLoader);
-    const foliage = new FoliageSystem(terrain, forestCfg, this.assetLoader, 1.0);
-    const builder = new MapBuilder(terrain, foliage, forestCfg, this.assetLoader, []);
+    const terrain = new TerrainSystem(forestCfg, this.assetLoader, this.engine.heightFogUniforms);
+    const foliage = new FoliageSystem(terrain, forestCfg, this.assetLoader, 1.0, this.engine.heightFogUniforms);
+    const builder = new MapBuilder(terrain, foliage, forestCfg, this.assetLoader, [], this.engine.sunDirection);
     this.dioramaFoliage = foliage;
 
     // Hidden organic ghillie sniper nestled beside jagged boulders in thick dry reeds & wildflowers!

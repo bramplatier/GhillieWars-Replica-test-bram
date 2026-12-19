@@ -21,7 +21,8 @@ const TEXTURE_FILES = [
   'terrain_rock.png',
   'terrain_concrete.png',
   'terrain_rust.png',
-  // Tangent-space Sobel normal maps
+  // Linear tangent-space Normal maps
+  'water_normals.png',
   'bark_n.png',
   'terrain_meadow_n.png',
   'terrain_forest_n.png',
@@ -29,7 +30,16 @@ const TEXTURE_FILES = [
   'terrain_sand_n.png',
   'terrain_rock_n.png',
   'terrain_concrete_n.png',
-  'terrain_rust_n.png'
+  'terrain_rust_n.png',
+  // Linear Roughness maps
+  'bark_r.png',
+  'terrain_meadow_r.png',
+  'terrain_forest_r.png',
+  'terrain_snow_r.png',
+  'terrain_sand_r.png',
+  'terrain_rock_r.png',
+  'terrain_concrete_r.png',
+  'terrain_rust_r.png'
 ];
 
 function isAlphaCardFile(file: string): boolean {
@@ -43,8 +53,8 @@ function isAlphaCardFile(file: string): boolean {
   );
 }
 
-function isNormalMapFile(file: string): boolean {
-  return file.endsWith('_n.png');
+function isLinearDataFile(file: string): boolean {
+  return file.endsWith('_n.png') || file.endsWith('_r.png') || file === 'water_normals.png';
 }
 
 export class AssetLoader {
@@ -60,7 +70,11 @@ export class AssetLoader {
     await Promise.all(
       TEXTURE_FILES.map((file) =>
         this.loadTexture(file).catch(() => {
-          const fallback = this.createFallbackTexture(isAlphaCardFile(file), isNormalMapFile(file));
+          const fallback = this.createFallbackTexture(
+            isAlphaCardFile(file),
+            file.endsWith('_n.png') || file === 'water_normals.png',
+            file.endsWith('_r.png')
+          );
           this.textures.set(file, fallback);
         })
       )
@@ -72,14 +86,13 @@ export class AssetLoader {
     if (existing) return Promise.resolve(existing);
 
     const alphaCard = isAlphaCardFile(file);
-    const normalMap = isNormalMapFile(file);
+    const linear = isLinearDataFile(file);
 
     return new Promise((resolve, reject) => {
       this.loader.load(
         `./textures/${file}`,
         (tex) => {
-          // Normal maps must be linear color space (NoColorSpace / LinearSRGBColorSpace)
-          tex.colorSpace = normalMap ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+          tex.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
           tex.anisotropy = this.maxAnisotropy;
           if (alphaCard) {
             tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -101,14 +114,21 @@ export class AssetLoader {
   getTexture(file: string): THREE.Texture {
     const tex = this.textures.get(file);
     if (tex) return tex;
-    const fb = this.createFallbackTexture(isAlphaCardFile(file), isNormalMapFile(file));
+    const fb = this.createFallbackTexture(
+      isAlphaCardFile(file),
+      file.endsWith('_n.png') || file === 'water_normals.png',
+      file.endsWith('_r.png')
+    );
     this.textures.set(file, fb);
     return fb;
   }
 
   getNormalMapFor(albedoFile: string): THREE.Texture {
-    const normalFile = albedoFile.replace(/\.png$/, '_n.png');
-    return this.getTexture(normalFile);
+    return this.getTexture(albedoFile.replace(/\.png$/, '_n.png'));
+  }
+
+  getRoughnessMapFor(albedoFile: string): THREE.Texture {
+    return this.getTexture(albedoFile.replace(/\.png$/, '_r.png'));
   }
 
   cloneRepeated(file: string, repeatX: number, repeatY: number): THREE.Texture {
@@ -117,13 +137,13 @@ export class AssetLoader {
     cloned.wrapS = THREE.RepeatWrapping;
     cloned.wrapT = THREE.RepeatWrapping;
     cloned.repeat.set(repeatX, repeatY);
-    cloned.colorSpace = isNormalMapFile(file) ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    cloned.colorSpace = isLinearDataFile(file) ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     cloned.anisotropy = this.maxAnisotropy;
     cloned.needsUpdate = true;
     return cloned;
   }
 
-  private createFallbackTexture(alphaCard: boolean, normalMap: boolean): THREE.Texture {
+  private createFallbackTexture(alphaCard: boolean, normalMap: boolean, roughMap: boolean): THREE.Texture {
     const canvas = document.createElement('canvas');
     canvas.width = 64;
     canvas.height = 64;
@@ -131,18 +151,19 @@ export class AssetLoader {
     if (normalMap) {
       ctx.fillStyle = '#8080ff';
       ctx.fillRect(0, 0, 64, 64);
+    } else if (roughMap) {
+      ctx.fillStyle = '#d8d8d8';
+      ctx.fillRect(0, 0, 64, 64);
     } else if (alphaCard) {
       ctx.clearRect(0, 0, 64, 64);
       ctx.fillStyle = '#6f8e48';
-      for (let i = 0; i < 14; i++) {
-        ctx.fillRect(6 + i * 4, 14 + (i % 3) * 5, 3, 50);
-      }
+      for (let i = 0; i < 14; i++) ctx.fillRect(6 + i * 4, 14 + (i % 3) * 5, 3, 50);
     } else {
       ctx.fillStyle = '#6a7d4a';
       ctx.fillRect(0, 0, 64, 64);
     }
     const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = normalMap ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    tex.colorSpace = normalMap || roughMap ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     return tex;
   }
 }

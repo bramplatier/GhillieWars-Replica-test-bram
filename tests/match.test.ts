@@ -35,10 +35,11 @@ describe('Game Configuration & Progression Integrity', () => {
     expect(br.zoneStages[3].radiusFraction).toBeLessThan(br.zoneStages[0].radiusFraction);
   });
 
-  it('sizes tactical maps to tight 280m arenas for 5-player stealth engagements', () => {
+  it('sizes tactical maps to 360m arenas for 5-player stealth and disables default UAV', () => {
     const forest = MAPS_CONFIG.find((m) => m.id === 'forest_ravine')!;
     const range = MAPS_CONFIG.find((m) => m.id === 'shooting_range')!;
-    expect(forest.size).toBe(280);
+    expect(forest.size).toBe(360);
     expect(range.size).toBe(1900);
+    expect(GAME_CONFIG.matchDefaults.deathmatch.uavEnabled).toBe(false);
   });
 });

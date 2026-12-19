@@ -125,6 +125,7 @@ export class MatchManager {
   private readonly mp: MultiplayerClient | null;
   private readonly mpUnsubs: (() => void)[] = [];
   private stateSendAccum = 0;
+  private lastSentSig = '';
   private killcamRemotePos: THREE.Vector3 | null = null;
 
   constructor(
@@ -153,20 +154,22 @@ export class MatchManager {
     this.engine.applyAtmosphere(this.mapConfig, config.timeOfDay, false);
     this.audio.setWindIntensity(this.windSpeed);
 
-    // Build Terrain, High-Density Foliage, Map Landmarks & Shrinking Zone
-    this.terrain = new TerrainSystem(this.mapConfig, assetLoader);
+    // Build Terrain (4-layer PBR splat), 3D Foliage, Reflective Water & Shrinking Zone
+    this.terrain = new TerrainSystem(this.mapConfig, assetLoader, this.engine.heightFogUniforms);
     this.foliage = new FoliageSystem(
       this.terrain,
       this.mapConfig,
       assetLoader,
-      storage.profile.settings.grassDensityScale
+      storage.profile.settings.grassDensityScale,
+      this.engine.heightFogUniforms
     );
     this.mapBuilder = new MapBuilder(
       this.terrain,
       this.foliage,
       this.mapConfig,
       assetLoader,
-      storage.profile.trinketsFound
+      storage.profile.trinketsFound,
+      this.engine.sunDirection
     );
     this.zone = new ZoneSystem(this.mapConfig.playableRadius);
 
@@ -559,9 +562,16 @@ export class MatchManager {
       if (this.hitMarkerTimer <= 0) this.hitMarker = 'none';
     }
 
-    // Update ambient world & foliage sway
+    // Update ambient world, foliage sway & real-time sniper grass parting!
     this.foliage.update(this.elapsedSec);
+    this.foliage.setSniperPosition(this.player.position.x, this.player.position.y, this.player.position.z);
     this.mapBuilder.update(dt, this.elapsedSec, this.player.position);
+
+    // Cycle live spectator camera target with Q / E when spectating
+    if (this.phase === 'spectate') {
+      if (input.wasPressed('KeyE') || input.wasPressed('ArrowRight')) this.spectateIdx++;
+      if (input.wasPressed('KeyQ') || input.wasPressed('ArrowLeft')) this.spectateIdx = Math.max(0, this.spectateIdx - 1);
+    }
 
     // Toggle trajectory tracer in shooting range with T
     if (this.config.mode === 'range' && input.wasPressed('KeyT')) {
@@ -619,11 +629,14 @@ export class MatchManager {
       this.mp?.sendShot(fire.origin, fire.velocity, this.player.rifleId, fire.suppressed);
     }
 
-    // 20 Hz real-time state sync for 5-player online matches
+    // Delta network sync: 20 Hz while moving/turning/aiming, 1 Hz heartbeat when motionless in stealth!
     if (this.mp && this.mp.connected) {
       this.stateSendAccum += dt;
-      if (this.stateSendAccum >= 0.05) {
+      const sig = `${Math.round(this.player.position.x * 10)}_${Math.round(this.player.position.z * 10)}_${Math.round(this.player.yaw * 20)}_${this.player.stance}_${this.player.opticMode}_${this.player.alive}_${this.player.camoLoadout.body}_${this.player.camoLoadout.head}`;
+      const changed = sig !== this.lastSentSig;
+      if ((changed && this.stateSendAccum >= 0.05) || this.stateSendAccum >= 1.0) {
         this.stateSendAccum = 0;
+        this.lastSentSig = sig;
         this.mp.sendState({
           x: Math.round(this.player.position.x * 100) / 100,
           y: Math.round(this.player.position.y * 100) / 100,
@@ -713,8 +726,12 @@ export class MatchManager {
     this.updateBullets(dt);
     this.updateParticles(dt);
 
-    // UAV Sweep in Deathmatch (every 60s, faithful to patch 4.3.11!)
-    if (this.config.mode === 'deathmatch' && this.phase === 'live') {
+    // Optional UAV Sweep in Deathmatch (DISABLED by default for pure stealth tactical hunting!)
+    if (
+      this.config.mode === 'deathmatch' &&
+      this.phase === 'live' &&
+      GAME_CONFIG.matchDefaults.deathmatch.uavEnabled
+    ) {
       this.uavTimer -= dt;
       if (this.uavTimer <= 0) {
         this.uavTimer = GAME_CONFIG.matchDefaults.deathmatch.uavIntervalSeconds;
@@ -1053,16 +1070,22 @@ export class MatchManager {
   }
 
   private updateSpectateCamera(_dt: number): void {
-    const aliveBots = this.bots.filter((b) => b.alive);
-    if (aliveBots.length === 0) return;
-    const target = aliveBots[this.spectateIdx % aliveBots.length];
-    const a = this.elapsedSec * 0.25;
+    const targets: { name: string; pos: THREE.Vector3 }[] = [];
+    for (const r of this.remotePlayers.values()) {
+      if (r.alive) targets.push({ name: r.name, pos: r.position });
+    }
+    for (const b of this.bots) {
+      if (b.alive) targets.push({ name: b.name, pos: b.position });
+    }
+    if (targets.length === 0) return;
+    const tgt = targets[this.spectateIdx % targets.length];
+    const a = this.elapsedSec * 0.28;
     this.engine.camera.position.set(
-      target.position.x + Math.cos(a) * 6.5,
-      target.position.y + 3.0,
-      target.position.z + Math.sin(a) * 6.5
+      tgt.pos.x + Math.cos(a) * 5.8,
+      tgt.pos.y + 2.6,
+      tgt.pos.z + Math.sin(a) * 5.8
     );
-    this.engine.camera.lookAt(target.position.x, target.position.y + 0.8, target.position.z);
+    this.engine.camera.lookAt(tgt.pos.x, tgt.pos.y + 0.7, tgt.pos.z);
   }
 
   private updateCTFFlags(): void {

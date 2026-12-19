@@ -14,14 +14,13 @@ import type {
 import { RifleModel } from './RifleModel';
 
 /**
- * Organic, non-blocky 3D Ghillie Suit Sniper Character:
- *  - Rounded CapsuleGeometry / SphereGeometry anatomy (zero blocky boxes!)
- *  - Independent 5-zone camouflage (head, body, hands, legs, feet)
- *  - ~100 dense billowing radial starburst foliage tuft cards matched to
- *    exact ground textures & warm backlit lighting so prone snipers genuinely vanish!
- *  - Surface-print PBR albedo + normal maps for snow/sand/stone/rust/concrete
+ * Multi-Layer Articulated Ghillie Sniper Character:
+ *  - Articulated upper/lower arms (elbow bends) & upper/lower legs (knee bends)
+ *  - Asymmetric draped sniper hood + shoulder mantle breaking the human silhouette
+ *  - HYBRID 3D ghillie construction: real 3D curved jute/grass strands (matching ground blades!)
+ *    + layered multi-species alpha-cutout foliage tufts with 4-tone organic color variation
+ *  - Realistic alternating elbow/knee low prone crawl, subtle idle breathing & terrain-slope hugging
  *  - Boot soles kept visible beneath short ankle foliage
- *  - Natural prone terrain-slope alignment + smooth Stand/Crouch/Prone/Ladder poses
  *  - Directional Scope Glare sprite visible ONLY when ADS toward observer
  */
 export class GhillieCharacter {
@@ -34,10 +33,12 @@ export class GhillieCharacter {
   private readonly headGroup = new THREE.Group();
   private readonly leftArm = new THREE.Group();
   private readonly rightArm = new THREE.Group();
+  private readonly leftForearm = new THREE.Group();
+  private readonly rightForearm = new THREE.Group();
   private readonly leftLeg = new THREE.Group();
   private readonly rightLeg = new THREE.Group();
-  private readonly leftFoot = new THREE.Group();
-  private readonly rightFoot = new THREE.Group();
+  private readonly leftShin = new THREE.Group();
+  private readonly rightShin = new THREE.Group();
   private readonly rifleMount = new THREE.Group();
 
   private readonly zoneBaseMeshes: Record<CamoZone, THREE.Mesh[]> = {
@@ -47,13 +48,8 @@ export class GhillieCharacter {
     legs: [],
     feet: []
   };
-  private readonly zoneTuftGroups: Record<CamoZone, THREE.Group> = {
-    head: new THREE.Group(),
-    body: new THREE.Group(),
-    hands: new THREE.Group(),
-    legs: new THREE.Group(),
-    feet: new THREE.Group()
-  };
+  private readonly headTuftGroup = new THREE.Group();
+  private readonly bodyTuftGroup = new THREE.Group();
   private readonly leftHandTuft = new THREE.Group();
   private readonly rightHandTuft = new THREE.Group();
   private readonly leftLegTuft = new THREE.Group();
@@ -64,6 +60,7 @@ export class GhillieCharacter {
   private readonly glareSprite: THREE.Sprite;
   private stanceBlend = 0;
   private walkCycle = 0;
+  private breathClock = 0;
   private deadTilt = 0;
   private currentStance: Stance = 'stand';
   private isAlive = true;
@@ -86,48 +83,60 @@ export class GhillieCharacter {
 
     const baseMat = () => new THREE.MeshStandardMaterial({ color: '#8f966a', roughness: 0.92, metalness: 0.0 });
 
-    // Organic rounded torso & broad ghillie-draped shoulders
-    const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.34, 6, 12), baseMat());
+    // Torso + asymmetric draped ghillie shoulder mantle breaking head/shoulder T-silhouette
+    const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.185, 0.34, 6, 12), baseMat());
     torsoMesh.position.y = 0.28;
-    torsoMesh.scale.set(1.18, 1.0, 0.82);
+    torsoMesh.scale.set(1.18, 1.0, 0.8);
     torsoMesh.castShadow = true;
-    const shouldersMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), baseMat());
-    shouldersMesh.position.set(0, 0.44, 0.01);
-    shouldersMesh.scale.set(1.22, 0.56, 0.85);
-    shouldersMesh.castShadow = true;
-    this.torso.add(torsoMesh, shouldersMesh, this.zoneTuftGroups.body);
-    this.zoneBaseMeshes.body.push(torsoMesh, shouldersMesh);
 
-    // Organic rounded head + draped sniper hood/cape silhouette breaker
-    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), baseMat());
+    const mantle = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 10), baseMat());
+    mantle.position.set(0, 0.45, 0.03);
+    mantle.scale.set(1.25, 0.52, 0.98);
+    mantle.castShadow = true;
+
+    const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.16, 4, 8), baseMat());
+    pack.position.set(-0.02, 0.34, 0.18);
+    pack.rotation.z = 0.15;
+    pack.castShadow = true;
+
+    this.torso.add(torsoMesh, mantle, pack, this.bodyTuftGroup);
+    this.zoneBaseMeshes.body.push(torsoMesh, mantle, pack);
+
+    // Rounded head + draped viper hood veil
+    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), baseMat());
     headMesh.position.y = 0.14;
-    headMesh.castShadow = true;
-    const hoodMesh = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), baseMat());
-    hoodMesh.position.set(0, 0.12, 0.04);
-    hoodMesh.scale.set(1.08, 1.05, 1.18);
-    hoodMesh.castShadow = true;
-    const veilMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.22, 10), baseMat());
-    veilMesh.position.set(0, 0.0, 0.06);
-    veilMesh.rotation.x = 0.18;
-    veilMesh.castShadow = true;
-    this.headGroup.add(headMesh, hoodMesh, veilMesh, this.zoneTuftGroups.head);
+    const hoodMesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), baseMat());
+    hoodMesh.position.set(0, 0.13, 0.04);
+    hoodMesh.scale.set(1.06, 1.04, 1.18);
+    const veilMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.24, 0.24, 10), baseMat());
+    veilMesh.position.set(0, -0.01, 0.07);
+    veilMesh.rotation.x = 0.2;
+    this.headGroup.add(headMesh, hoodMesh, veilMesh, this.headTuftGroup);
     this.headGroup.position.set(0, 0.58, 0);
     this.zoneBaseMeshes.head.push(headMesh, hoodMesh, veilMesh);
     this.torso.add(this.headGroup);
 
-    // Rounded arms / forearms
-    const armGeo = new THREE.CapsuleGeometry(0.068, 0.42, 4, 8);
-    const lArmMesh = new THREE.Mesh(armGeo, baseMat());
-    lArmMesh.position.set(0, -0.22, 0);
-    lArmMesh.castShadow = true;
-    const rArmMesh = new THREE.Mesh(armGeo, baseMat());
-    rArmMesh.position.set(0, -0.22, 0);
-    rArmMesh.castShadow = true;
-    this.leftArm.add(lArmMesh, this.leftHandTuft);
-    this.rightArm.add(rArmMesh, this.rightHandTuft);
+    // Articulated upper arms + forearms (elbow bends!)
+    const upperArmGeo = new THREE.CapsuleGeometry(0.062, 0.2, 4, 8);
+    const forearmGeo = new THREE.CapsuleGeometry(0.052, 0.2, 4, 8);
+    const lUp = new THREE.Mesh(upperArmGeo, baseMat());
+    lUp.position.y = -0.14;
+    const lFore = new THREE.Mesh(forearmGeo, baseMat());
+    lFore.position.y = -0.13;
+    this.leftForearm.position.set(0, -0.26, 0);
+    this.leftForearm.add(lFore, this.leftHandTuft);
     this.leftArm.position.set(-0.27, 0.46, 0);
+    this.leftArm.add(lUp, this.leftForearm);
+
+    const rUp = new THREE.Mesh(upperArmGeo, baseMat());
+    rUp.position.y = -0.14;
+    const rFore = new THREE.Mesh(forearmGeo, baseMat());
+    rFore.position.y = -0.13;
+    this.rightForearm.position.set(0, -0.26, 0);
+    this.rightForearm.add(rFore, this.rightHandTuft);
     this.rightArm.position.set(0.27, 0.46, 0);
-    this.zoneBaseMeshes.hands.push(lArmMesh, rArmMesh);
+    this.rightArm.add(rUp, this.rightForearm);
+    this.zoneBaseMeshes.hands.push(lUp, lFore, rUp, rFore);
     this.torso.add(this.leftArm, this.rightArm);
 
     // Rifle mount
@@ -135,38 +144,42 @@ export class GhillieCharacter {
     this.rifleMount.add(this.rifle.group);
     this.torso.add(this.rifleMount);
 
-    // Tapered rounded legs
-    const legGeo = new THREE.CapsuleGeometry(0.088, 0.56, 5, 10);
-    const lLegMesh = new THREE.Mesh(legGeo, baseMat());
-    lLegMesh.position.y = -0.36;
-    lLegMesh.castShadow = true;
-    const rLegMesh = new THREE.Mesh(legGeo, baseMat());
-    rLegMesh.position.y = -0.36;
-    rLegMesh.castShadow = true;
-    this.leftLeg.add(lLegMesh, this.leftLegTuft);
-    this.rightLeg.add(rLegMesh, this.rightLegTuft);
-    this.leftLeg.position.set(-0.125, 0.86, 0);
-    this.rightLeg.position.set(0.125, 0.86, 0);
-    this.zoneBaseMeshes.legs.push(lLegMesh, rLegMesh);
-
-    // Rounded tactical boots with dark rubber soles kept visible
-    const bootGeo = new THREE.CapsuleGeometry(0.068, 0.14, 4, 8);
+    // Articulated thighs + shins + boots (knee bends!)
+    const thighGeo = new THREE.CapsuleGeometry(0.088, 0.28, 5, 10);
+    const shinGeo = new THREE.CapsuleGeometry(0.072, 0.28, 5, 10);
+    const bootGeo = new THREE.CapsuleGeometry(0.065, 0.14, 4, 8);
     bootGeo.rotateX(Math.PI / 2);
     const soleMat = new THREE.MeshStandardMaterial({ color: '#1b1d1b', roughness: 0.96 });
+
+    const lThigh = new THREE.Mesh(thighGeo, baseMat());
+    lThigh.position.y = -0.2;
+    const lShin = new THREE.Mesh(shinGeo, baseMat());
+    lShin.position.y = -0.19;
     const lBoot = new THREE.Mesh(bootGeo, baseMat());
-    lBoot.position.set(0, -0.78, -0.05);
-    const lSole = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 10), soleMat);
+    lBoot.position.set(0, -0.37, -0.05);
+    const lSole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.028, 10), soleMat);
     lSole.scale.set(0.95, 1, 1.8);
-    lSole.position.set(0, -0.835, -0.05);
+    lSole.position.set(0, -0.425, -0.05);
+    this.leftShin.position.set(0, -0.41, 0);
+    this.leftShin.add(lShin, lBoot, lSole, this.leftFootTuft);
+    this.leftLeg.position.set(-0.125, 0.86, 0);
+    this.leftLeg.add(lThigh, this.leftShin, this.leftLegTuft);
+
+    const rThigh = new THREE.Mesh(thighGeo, baseMat());
+    rThigh.position.y = -0.2;
+    const rShin = new THREE.Mesh(shinGeo, baseMat());
+    rShin.position.y = -0.19;
     const rBoot = new THREE.Mesh(bootGeo, baseMat());
-    rBoot.position.set(0, -0.78, -0.05);
-    const rSole = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 10), soleMat);
+    rBoot.position.set(0, -0.37, -0.05);
+    const rSole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.028, 10), soleMat);
     rSole.scale.set(0.95, 1, 1.8);
-    rSole.position.set(0, -0.835, -0.05);
-    this.leftFoot.add(lBoot, lSole);
-    this.rightFoot.add(rBoot, rSole);
-    this.leftLeg.add(this.leftFoot, this.leftFootTuft);
-    this.rightLeg.add(this.rightFoot, this.rightFootTuft);
+    rSole.position.set(0, -0.425, -0.05);
+    this.rightShin.position.set(0, -0.41, 0);
+    this.rightShin.add(rShin, rBoot, rSole, this.rightFootTuft);
+    this.rightLeg.position.set(0.125, 0.86, 0);
+    this.rightLeg.add(rThigh, this.rightShin, this.rightLegTuft);
+
+    this.zoneBaseMeshes.legs.push(lThigh, lShin, rThigh, rShin);
     this.zoneBaseMeshes.feet.push(lBoot, rBoot);
 
     this.torso.position.set(0, 0.86, 0);
@@ -205,7 +218,7 @@ export class GhillieCharacter {
       finishId,
       hasHoneycombCover,
       preset.tuftTexture,
-      preset.style === 'ghillie' ? '#ffffff' : preset.accentColor
+      preset.style === 'ghillie' ? '#d8d4c4' : preset.accentColor
     );
   }
 
@@ -220,7 +233,7 @@ export class GhillieCharacter {
       this.lastRifleArgs.finishId,
       this.hasHoneycomb,
       preset.tuftTexture,
-      preset.style === 'ghillie' ? '#ffffff' : preset.accentColor
+      preset.style === 'ghillie' ? '#d8d4c4' : preset.accentColor
     );
   }
 
@@ -228,6 +241,7 @@ export class GhillieCharacter {
     const preset = getCamoPreset(presetId);
     const surfTex = this.assetLoader.cloneRepeated(preset.surfaceTexture, 1.5, 1.5);
     const nTex = this.assetLoader.cloneRepeated(preset.surfaceTexture.replace(/\.png$/, '_n.png'), 1.5, 1.5);
+    const rTex = this.assetLoader.cloneRepeated(preset.surfaceTexture.replace(/\.png$/, '_r.png'), 1.5, 1.5);
     const tuftTex = this.assetLoader.getTexture(preset.tuftTexture);
 
     for (const mesh of this.zoneBaseMeshes[zone]) {
@@ -235,32 +249,45 @@ export class GhillieCharacter {
       mat.map = surfTex;
       mat.normalMap = nTex;
       mat.normalScale.set(1.1, 1.1);
-      mat.color.set(preset.primaryColor).lerp(new THREE.Color('#ffffff'), 0.14);
-      mat.emissive.set(preset.primaryColor);
-      mat.emissiveIntensity = 0.08;
+      mat.roughnessMap = rTex;
+      mat.color.set(preset.primaryColor).lerp(new THREE.Color('#ffffff'), 0.12);
       mat.roughness = 0.94;
       mat.needsUpdate = true;
     }
 
-    // Use the exact same warm sunlit emissive scatter as ground grass/bushes so sniper melts in!
-    const tuftTint = new THREE.Color(preset.style === 'ghillie' ? '#f2f0e6' : preset.accentColor);
-    const tuftMat = new THREE.MeshStandardMaterial({
+    // 4-tone natural color variation matching real burlap, jute & foliage!
+    const palette = [
+      new THREE.Color(preset.primaryColor),
+      new THREE.Color(preset.secondaryColor),
+      new THREE.Color(preset.accentColor),
+      new THREE.Color(preset.primaryColor).lerp(new THREE.Color(preset.accentColor), 0.5)
+    ];
+
+    const alphaMat = new THREE.MeshStandardMaterial({
       map: tuftTex,
-      color: tuftTint,
+      color: new THREE.Color(preset.style === 'ghillie' ? '#eeeae0' : preset.accentColor),
       alphaTest: 0.28,
       side: THREE.DoubleSide,
       roughness: 0.9,
       emissive: new THREE.Color(preset.primaryColor),
-      emissiveIntensity: 0.16
+      emissiveIntensity: 0.12
     });
+
+    const strandMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.84,
+      side: THREE.DoubleSide
+    });
+    const strandGeo = createGhillieStrandGeometry();
 
     const clearGroup = (g: THREE.Group) => {
       while (g.children.length > 0) g.remove(g.children[0]);
     };
 
-    const addStarbursts = (
+    const populateZone = (
       parent: THREE.Group,
-      count: number,
+      cardCount: number,
+      strandCount: number,
       rx: number,
       ry: number,
       rz: number,
@@ -268,63 +295,69 @@ export class GhillieCharacter {
       cardSize: number,
       seedOffset: number
     ) => {
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * Math.PI * 2 + seedOffset * 1.37;
+      // Layer 1: Alpha-cutout foliage/leaf cards breaking up silhouette
+      for (let i = 0; i < cardCount; i++) {
+        const a = (i / cardCount) * Math.PI * 2 + seedOffset * 1.37;
         const elev = ((i * 7 + seedOffset) % 5) / 5 - 0.5;
-        const px = Math.cos(a) * rx;
-        const pz = Math.sin(a) * rz;
-        const py = cy + elev * ry;
-        const card = new THREE.Mesh(
-          new THREE.PlaneGeometry(cardSize, cardSize * 0.96),
-          tuftMat
-        );
-        card.position.set(px, py, pz);
-        card.rotation.set(
-          -0.65 + (i % 4) * 0.38,
-          a + Math.PI * 0.5,
-          ((i % 2 === 0 ? 1 : -1) * 0.35)
-        );
+        const card = new THREE.Mesh(new THREE.PlaneGeometry(cardSize, cardSize * 0.94), alphaMat);
+        card.position.set(Math.cos(a) * rx, cy + elev * ry, Math.sin(a) * rz);
+        card.rotation.set(-0.6 + (i % 4) * 0.36, a + Math.PI * 0.5, (i % 2 === 0 ? 1 : -1) * 0.32);
         parent.add(card);
+      }
+      // Layer 2: Real 3D curved jute/grass/twig strands matching 3D ground grass blades!
+      if (strandCount > 0) {
+        const inst = new THREE.InstancedMesh(strandGeo, strandMat, strandCount);
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < strandCount; i++) {
+          const a = (i * 2.39996 + seedOffset) % (Math.PI * 2);
+          const elev = ((i * 13 + seedOffset) % 10) / 10 - 0.5;
+          dummy.position.set(Math.cos(a) * (rx * 0.98), cy + elev * ry, Math.sin(a) * (rz * 0.98));
+          dummy.rotation.set(0.35 + (i % 5) * 0.16, a, (i % 3 - 1) * 0.28);
+          const s = 0.72 + ((i * 17) % 10) * 0.065;
+          dummy.scale.set(s, s * 1.12, s);
+          dummy.updateMatrix();
+          inst.setMatrixAt(i, dummy.matrix);
+          inst.setColorAt(i, palette[i % palette.length]);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        parent.add(inst);
       }
     };
 
-    const isGhillie = preset.style === 'ghillie';
+    const ghillie = preset.style === 'ghillie';
     if (zone === 'head') {
-      clearGroup(this.zoneTuftGroups.head);
-      addStarbursts(this.zoneTuftGroups.head, isGhillie ? 22 : 10, 0.19, 0.28, 0.19, 0.16, isGhillie ? 0.58 : 0.38, 1);
+      clearGroup(this.headTuftGroup);
+      populateZone(this.headTuftGroup, ghillie ? 18 : 8, ghillie ? 38 : 14, 0.18, 0.25, 0.18, 0.15, ghillie ? 0.52 : 0.34, 1);
     } else if (zone === 'body') {
-      clearGroup(this.zoneTuftGroups.body);
-      addStarbursts(this.zoneTuftGroups.body, isGhillie ? 38 : 16, 0.28, 0.52, 0.21, 0.34, isGhillie ? 0.72 : 0.46, 3);
+      clearGroup(this.bodyTuftGroup);
+      populateZone(this.bodyTuftGroup, ghillie ? 28 : 12, ghillie ? 72 : 24, 0.26, 0.48, 0.2, 0.34, ghillie ? 0.64 : 0.42, 3);
     } else if (zone === 'hands') {
       clearGroup(this.leftHandTuft);
       clearGroup(this.rightHandTuft);
-      addStarbursts(this.leftHandTuft, isGhillie ? 8 : 4, 0.08, 0.34, 0.08, -0.2, isGhillie ? 0.44 : 0.32, 5);
-      addStarbursts(this.rightHandTuft, isGhillie ? 8 : 4, 0.08, 0.34, 0.08, -0.2, isGhillie ? 0.44 : 0.32, 7);
+      populateZone(this.leftHandTuft, ghillie ? 6 : 3, ghillie ? 16 : 6, 0.065, 0.18, 0.065, -0.08, ghillie ? 0.38 : 0.26, 5);
+      populateZone(this.rightHandTuft, ghillie ? 6 : 3, ghillie ? 16 : 6, 0.065, 0.18, 0.065, -0.08, ghillie ? 0.38 : 0.26, 7);
     } else if (zone === 'legs') {
       clearGroup(this.leftLegTuft);
       clearGroup(this.rightLegTuft);
-      addStarbursts(this.leftLegTuft, isGhillie ? 12 : 6, 0.1, 0.46, 0.1, -0.32, isGhillie ? 0.52 : 0.38, 9);
-      addStarbursts(this.rightLegTuft, isGhillie ? 12 : 6, 0.1, 0.46, 0.1, -0.32, isGhillie ? 0.52 : 0.38, 11);
+      populateZone(this.leftLegTuft, ghillie ? 9 : 5, ghillie ? 24 : 8, 0.09, 0.32, 0.09, -0.22, ghillie ? 0.46 : 0.34, 9);
+      populateZone(this.rightLegTuft, ghillie ? 9 : 5, ghillie ? 24 : 8, 0.09, 0.32, 0.09, -0.22, ghillie ? 0.46 : 0.34, 11);
     } else if (zone === 'feet') {
       clearGroup(this.leftFootTuft);
       clearGroup(this.rightFootTuft);
-      // Short ankle foliage keeping dark boot soles clearly visible
-      addStarbursts(this.leftFootTuft, 6, 0.09, 0.1, 0.11, -0.66, 0.32, 13);
-      addStarbursts(this.rightFootTuft, 6, 0.09, 0.1, 0.11, -0.66, 0.32, 17);
+      populateZone(this.leftFootTuft, 5, 10, 0.08, 0.08, 0.09, -0.26, 0.28, 13);
+      populateZone(this.rightFootTuft, 5, 10, 0.08, 0.08, 0.09, -0.26, 0.28, 17);
     }
   }
 
-  /**
-   * Aligns the prone sniper softly to the terrain slope so they hug hillsides naturally!
-   */
   alignToSlope(normal: Vec3, dt: number): void {
     const yaw = this.root.rotation.y;
     const localUp = new THREE.Vector3(normal.x, normal.y, normal.z).normalize();
     const invYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -yaw);
     localUp.applyQuaternion(invYaw);
 
-    const targetTiltX = this.currentStance === 'prone' ? THREE.MathUtils.clamp(localUp.z * 0.85, -0.45, 0.45) : 0;
-    const targetTiltZ = this.currentStance === 'prone' ? THREE.MathUtils.clamp(-localUp.x * 0.85, -0.45, 0.45) : 0;
+    const targetTiltX = this.currentStance === 'prone' ? THREE.MathUtils.clamp(localUp.z * 0.9, -0.45, 0.45) : 0;
+    const targetTiltZ = this.currentStance === 'prone' ? THREE.MathUtils.clamp(-localUp.x * 0.9, -0.45, 0.45) : 0;
     this.slopeGroup.rotation.x = THREE.MathUtils.lerp(this.slopeGroup.rotation.x, targetTiltX, Math.min(1, dt * 8));
     this.slopeGroup.rotation.z = THREE.MathUtils.lerp(this.slopeGroup.rotation.z, targetTiltZ, Math.min(1, dt * 8));
   }
@@ -340,6 +373,7 @@ export class GhillieCharacter {
   ): void {
     this.currentStance = stance;
     this.isAlive = alive;
+    this.breathClock += dt * 1.45;
     this.rifle.update(dt, boltProgress);
 
     const targetBlend = stance === 'prone' ? 2 : stance === 'crouch' ? 1 : 0;
@@ -355,17 +389,17 @@ export class GhillieCharacter {
     }
 
     if (moveSpeed > 0.2) {
-      const rate = stance === 'prone' ? 4.2 : stance === 'crouch' ? 6.5 : 8.8;
+      const rate = stance === 'prone' ? 4.4 : stance === 'crouch' ? 6.6 : 9.0;
       this.walkCycle += dt * rate * Math.min(1.5, moveSpeed / 2.2);
     }
     const swing = Math.min(1, moveSpeed / 2.0) * Math.sin(this.walkCycle);
+    const breath = Math.sin(this.breathClock) * 0.012;
 
     const crouchT = Math.min(1, this.stanceBlend);
     const proneT = Math.max(0, this.stanceBlend - 1);
 
-    // Rests cleanly on top of ground/snow/rooftop (crouchT=1 & proneT=1 => -0.34 + 0.56 = +0.22m!)
     this.bodyPivot.rotation.x = proneT * (-Math.PI * 0.48);
-    this.bodyPivot.position.y = -crouchT * 0.34 + proneT * 0.56;
+    this.bodyPivot.position.y = -crouchT * 0.34 + proneT * 0.56 + breath;
     this.bodyPivot.position.z = proneT * 0.56;
 
     this.headGroup.rotation.x = proneT * (Math.PI * 0.42) + THREE.MathUtils.clamp(pitchRad * 0.5, -0.5, 0.5);
@@ -375,20 +409,25 @@ export class GhillieCharacter {
       this.rifleMount.rotation.set(Math.PI * 0.48, 0.3, 0);
       this.leftArm.rotation.x = -2.2 + swing * 0.5;
       this.rightArm.rotation.x = -2.2 - swing * 0.5;
+      this.leftForearm.rotation.x = -0.35;
+      this.rightForearm.rotation.x = -0.35;
     } else {
-      this.rifleMount.position.set(0.18, 0.42, -0.18);
+      this.rifleMount.position.set(0.18, 0.41, -0.18);
       this.rifleMount.rotation.set(proneT * (Math.PI * 0.45) + pitchRad * 0.45, 0, 0);
-      this.leftArm.rotation.x = -0.75 + proneT * 1.1;
-      this.leftArm.rotation.z = 0.25;
-      this.rightArm.rotation.x = -0.68 + proneT * 1.0;
-      this.rightArm.rotation.z = -0.15;
+      // Articulated elbow bend + low prone crawl!
+      const boltArmLift = boltProgress > 0 && boltProgress < 1 ? Math.sin(boltProgress * Math.PI) * 0.45 : 0;
+      this.leftArm.rotation.x = -0.62 + proneT * 0.95 + (proneT > 0.5 ? swing * 0.28 : 0);
+      this.leftForearm.rotation.x = -0.55 - proneT * 0.25;
+      this.rightArm.rotation.x = -0.55 + proneT * 0.88 - boltArmLift - (proneT > 0.5 ? swing * 0.28 : 0);
+      this.rightForearm.rotation.x = -0.58 + boltArmLift * 0.5;
     }
 
-    const legAmp = onLadder ? 0.55 : proneT > 0.5 ? 0.16 : 0.48;
-    this.leftLeg.rotation.x = swing * legAmp - crouchT * 0.45 + proneT * 0.42;
-    this.rightLeg.rotation.x = -swing * legAmp - crouchT * 0.32 + proneT * 0.42;
-    this.leftLeg.position.y = 0.86;
-    this.rightLeg.position.y = 0.86;
+    // Articulated knee bends for crouch, walk & low prone crawl!
+    const legAmp = onLadder ? 0.5 : proneT > 0.5 ? 0.18 : 0.48;
+    this.leftLeg.rotation.x = swing * legAmp - crouchT * 0.55 + proneT * 0.52;
+    this.rightLeg.rotation.x = -swing * legAmp - crouchT * 0.42 + proneT * 0.52;
+    this.leftShin.rotation.x = crouchT * 0.82 - proneT * 0.65 + Math.max(0, -swing) * 0.42;
+    this.rightShin.rotation.x = crouchT * 0.72 - proneT * 0.65 + Math.max(0, swing) * 0.42;
   }
 
   updateScopeGlare(observerPos: THREE.Vector3, isAiming: boolean): number {
@@ -405,9 +444,9 @@ export class GhillieCharacter {
     if (align > minAlign) {
       const intensity = Math.min(1, (align - minAlign) / (1 - minAlign));
       this.glareSprite.visible = true;
-      (this.glareSprite.material as THREE.SpriteMaterial).opacity = intensity * 0.85;
+      (this.glareSprite.material as THREE.SpriteMaterial).opacity = intensity * 0.88;
       const dist = observerPos.distanceTo(this.tmpA);
-      const scale = Math.max(0.45, Math.min(2.6, 0.4 + dist * 0.007));
+      const scale = Math.max(0.45, Math.min(2.6, 0.4 + dist * 0.0075));
       this.glareSprite.scale.set(scale, scale, 1);
       return intensity;
     }
@@ -420,7 +459,6 @@ export class GhillieCharacter {
     const yaw = this.root.rotation.y;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
-
     if (this.currentStance === 'prone') {
       return [
         { part: 'head', center: { x: p.x + fx * 0.55, y: p.y + 0.34, z: p.z + fz * 0.55 }, radius: 0.24 },
@@ -454,6 +492,23 @@ export class GhillieCharacter {
     }
     return out.set(this.root.position.x, this.root.position.y + 1.58, this.root.position.z);
   }
+}
+
+function createGhillieStrandGeometry(): THREE.BufferGeometry {
+  const positions = new Float32Array([
+    -0.022, 0.0, 0.0,
+    0.022, 0.0, 0.0,
+    -0.015, 0.14, 0.04,
+    0.015, 0.14, 0.04,
+    0.0, 0.28, 0.11
+  ]);
+  const normals = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  const indices = [0, 1, 2, 1, 3, 2, 2, 3, 4];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  return geo;
 }
 
 function createGlareTexture(): THREE.CanvasTexture {

@@ -58,22 +58,23 @@ export class OpticsOverlay {
 
   private drawScope(snap: HudSnapshot, style: ReticleStyle, w: number, h: number): void {
     const ctx = this.ctx;
-    const cx = w / 2;
-    const cy = h / 2;
+    const cx = w / 2 + Math.max(-18, Math.min(18, snap.swayOffsetX * 3200));
+    const cy = h / 2 + Math.max(-18, Math.min(18, snap.swayOffsetY * 3200));
     const radius = Math.min(w, h) * 0.44;
 
-    // Outer matte black scope housing
+    // Outer matte black scope housing with subtle eye-box shadow parallax
     ctx.save();
-    ctx.fillStyle = 'rgba(4, 6, 4, 0.98)';
+    ctx.fillStyle = 'rgba(3, 5, 3, 0.99)';
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
     ctx.arc(cx, cy, radius, 0, Math.PI * 2, true);
     ctx.fill();
 
-    // Soft internal edge vignette
-    const vig = ctx.createRadialGradient(cx, cy, radius * 0.78, cx, cy, radius);
+    // Soft internal edge vignette + subtle glass cyan anti-reflective rim
+    const vig = ctx.createRadialGradient(cx, cy, radius * 0.72, cx, cy, radius);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(0,0,0,0.68)');
+    vig.addColorStop(0.88, 'rgba(0,12,14,0.22)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.76)');
     ctx.fillStyle = vig;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);

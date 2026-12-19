@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MapConfig, MapId, SurfaceType, Vec3 } from '../types/game';
 import type { AssetLoader } from '../core/AssetLoader';
+import { injectVolumetricHeightFog, type HeightFogUniforms } from '../core/Engine';
 
 export interface BoxCollider {
   minX: number;
@@ -182,9 +183,9 @@ export class TerrainSystem {
   readonly cylinderColliders: CylinderCollider[] = [];
   readonly ladders: LadderVolume[] = [];
 
-  constructor(map: MapConfig, assetLoader: AssetLoader) {
+  constructor(map: MapConfig, assetLoader: AssetLoader, fogUniforms?: HeightFogUniforms) {
     this.map = map;
-    this.mesh = this.buildTerrainMesh(assetLoader);
+    this.mesh = this.buildTerrainMesh(assetLoader, fogUniforms);
   }
 
   getGroundHeight(x: number, z: number): number {
@@ -383,32 +384,33 @@ export class TerrainSystem {
     return null;
   }
 
-  private buildTerrainMesh(assetLoader: AssetLoader): THREE.Mesh {
+  private buildTerrainMesh(assetLoader: AssetLoader, fogUniforms?: HeightFogUniforms): THREE.Mesh {
     const isRange = this.map.id === 'shooting_range';
     const width = isRange ? 360 : this.map.size;
     const depth = isRange ? 1850 : this.map.size;
-    const segW = isRange ? 96 : 192;
-    const segD = isRange ? 176 : 192;
+    const segW = isRange ? 100 : 200;
+    const segD = isRange ? 180 : 200;
 
     const geo = new THREE.PlaneGeometry(width, depth, segW, segD);
     geo.rotateX(-Math.PI / 2);
-    if (isRange) {
-      geo.translate(0, 0, -820);
-    }
+    if (isRange) geo.translate(0, 0, -820);
 
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
+    const splat = new Float32Array(pos.count * 4);
     const col = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const y = this.getGroundHeight(x, z);
-      pos.setY(i, y);
+      pos.setY(i, this.getGroundHeight(pos.getX(i), pos.getZ(i)));
     }
     geo.computeVertexNormals();
     const norm = geo.attributes.normal as THREE.BufferAttribute;
 
+    // 4-Layer PBR splat weights per vertex:
+    //   R = primary biome (meadow/moss/snow/concrete)
+    //   G = secondary (dry grass/sand)
+    //   B = woodland loam / dirt / rust
+    //   A = fractured rock / steep cliffs
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
@@ -416,38 +418,107 @@ export class TerrainSystem {
       const slope = 1 - norm.getY(i);
       const surface = sampleRawSurfaceType(this.map.id, x, z, y, slope, this.map.waterLevel);
       col.set(surfaceTintHex(surface));
-      const vary = 0.92 + noise2(x * 0.08, z * 0.08, 777) * 0.16;
-      col.multiplyScalar(vary);
+      const macroVar = 0.92 + noise2(x * 0.055, z * 0.055, 777) * 0.16;
+      const valleyAO = Math.max(0.76, Math.min(1.0, 0.86 + (y - this.map.waterLevel) * 0.03));
+      col.multiplyScalar(macroVar * valleyAO);
       colors[i * 3] = col.r;
       colors[i * 3 + 1] = col.g;
       colors[i * 3 + 2] = col.b;
+
+      const patch = fbm(x * 0.025, z * 0.025, 421, 2);
+      const wRock = Math.max(0, Math.min(1, (slope - 0.14) * 3.8));
+      const wSec = Math.max(0, Math.min(1, (patch - 0.42) * 2.2)) * (1 - wRock);
+      const wDirt = Math.max(0, Math.min(1, (0.45 - patch) * 2.2)) * (1 - wRock);
+      const wPrim = Math.max(0, 1 - wRock - wSec - wDirt);
+      const sum = wPrim + wSec + wDirt + wRock + 1e-5;
+      splat[i * 4] = wPrim / sum;
+      splat[i * 4 + 1] = wSec / sum;
+      splat[i * 4 + 2] = wDirt / sum;
+      splat[i * 4 + 3] = wRock / sum;
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('aSplat', new THREE.BufferAttribute(splat, 4));
 
-    const texFile =
+    // Biome texture quartet
+    const quartet =
       this.map.id === 'snow_mountains'
-        ? 'terrain_snow.png'
+        ? ['terrain_snow.png', 'terrain_snow.png', 'terrain_forest.png', 'terrain_rock.png']
         : this.map.id === 'factory_desert'
-          ? 'terrain_sand.png'
-          : this.map.id === 'meadows'
-            ? 'terrain_meadow.png'
-            : this.map.id === 'coast_dunes'
-              ? 'terrain_sand.png'
-              : 'terrain_forest.png';
+          ? ['terrain_concrete.png', 'terrain_sand.png', 'terrain_rust.png', 'terrain_rock.png']
+          : this.map.id === 'coast_dunes'
+            ? ['terrain_sand.png', 'terrain_meadow.png', 'terrain_forest.png', 'terrain_rock.png']
+            : this.map.id === 'meadows'
+              ? ['terrain_meadow.png', 'terrain_sand.png', 'terrain_forest.png', 'terrain_rock.png']
+              : ['terrain_forest.png', 'terrain_meadow.png', 'terrain_sand.png', 'terrain_rock.png'];
 
-    const repX = isRange ? 20 : 28;
-    const repY = isRange ? 100 : 28;
-    const tex = assetLoader.cloneRepeated(texFile, repX, repY);
-    const nTex = assetLoader.cloneRepeated(texFile.replace(/\.png$/, '_n.png'), repX, repY);
+    const t0 = assetLoader.getTexture(quartet[0]);
+    const t1 = assetLoader.getTexture(quartet[1]);
+    const t2 = assetLoader.getTexture(quartet[2]);
+    const t3 = assetLoader.getTexture(quartet[3]);
+    const nMap = assetLoader.cloneRepeated(quartet[0].replace(/\.png$/, '_n.png'), isRange ? 26 : 36, isRange ? 120 : 36);
+    const nRock = assetLoader.getTexture('terrain_rock_n.png');
+    const rMap = assetLoader.cloneRepeated(quartet[0].replace(/\.png$/, '_r.png'), isRange ? 26 : 36, isRange ? 120 : 36);
+
     const mat = new THREE.MeshStandardMaterial({
-      map: tex,
-      normalMap: nTex,
+      map: t0,
+      normalMap: nMap,
       normalScale: new THREE.Vector2(1.15, 1.15),
-      vertexColors: true,
-      roughness: this.map.id === 'snow_mountains' ? 0.78 : 0.93,
-      metalness: 0.02
+      roughnessMap: rMap,
+      roughness: this.map.id === 'snow_mountains' ? 0.76 : 0.94,
+      metalness: 0.02,
+      vertexColors: true
     });
+
+    const tileScale = isRange ? 0.08 : 0.14;
+    const wl = this.map.waterLevel;
+    const prevCache = `terrain_splat_${this.map.id}`;
+    mat.customProgramCacheKey = () => prevCache;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTex0 = { value: t0 };
+      shader.uniforms.uTex1 = { value: t1 };
+      shader.uniforms.uTex2 = { value: t2 };
+      shader.uniforms.uTex3 = { value: t3 };
+      shader.uniforms.uNormRock = { value: nRock };
+      shader.uniforms.uTileScale = { value: tileScale };
+      shader.uniforms.uWaterLevel = { value: wl };
+
+      shader.vertexShader =
+        `attribute vec4 aSplat;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\n` +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vSplat = aSplat;
+          vec4 twp = modelMatrix * vec4(transformed, 1.0);
+          vTerrainWorld = twp.xyz;`
+        );
+
+      shader.fragmentShader =
+        `uniform sampler2D uTex0;\nuniform sampler2D uTex1;\nuniform sampler2D uTex2;\nuniform sampler2D uTex3;\nuniform float uTileScale;\nuniform float uWaterLevel;\nvarying vec4 vSplat;\nvarying vec3 vTerrainWorld;\n` +
+        shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `vec2 wuvMacro = vTerrainWorld.xz * uTileScale;
+          vec2 wuvMicro = vTerrainWorld.xz * uTileScale * 3.13 + vec2(0.37, 0.71);
+          vec3 c0 = mix(texture2D(uTex0, wuvMacro).rgb, texture2D(uTex0, wuvMicro).rgb, 0.35);
+          vec3 c1 = mix(texture2D(uTex1, wuvMacro).rgb, texture2D(uTex1, wuvMicro).rgb, 0.35);
+          vec3 c2 = mix(texture2D(uTex2, wuvMacro).rgb, texture2D(uTex2, wuvMicro).rgb, 0.35);
+          vec3 c3 = mix(texture2D(uTex3, wuvMacro).rgb, texture2D(uTex3, wuvMicro).rgb, 0.35);
+          vec3 splatCol = c0 * vSplat.r + c1 * vSplat.g + c2 * vSplat.b + c3 * vSplat.a;
+          // Wet darkened shoreline near water level
+          float wetness = uWaterLevel > -15.0 ? smoothstep(uWaterLevel + 1.25, uWaterLevel + 0.05, vTerrainWorld.y) : 0.0;
+          splatCol *= mix(1.0, 0.56, wetness);
+          diffuseColor.rgb *= splatCol;`
+        ).replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          float wetR = uWaterLevel > -15.0 ? smoothstep(uWaterLevel + 1.25, uWaterLevel + 0.05, vTerrainWorld.y) : 0.0;
+          roughnessFactor = mix(roughnessFactor, 0.16, wetR);`
+        );
+    };
+
+    if (fogUniforms) {
+      injectVolumetricHeightFog(mat, fogUniforms, prevCache);
+    }
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;

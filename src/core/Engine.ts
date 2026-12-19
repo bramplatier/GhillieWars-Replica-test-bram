@@ -1,9 +1,107 @@
 import * as THREE from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { GraphicsQuality, MapConfig, TimeOfDay } from '../types/game';
+
+export interface HeightFogUniforms {
+  uFogHeight: { value: number };
+  uFogFalloff: { value: number };
+  uFogStrength: { value: number };
+  uSunDir: { value: THREE.Vector3 };
+  uSunScatter: { value: THREE.Color };
+}
+
+/**
+ * Patches any MeshStandardMaterial with subtle valley height-fog mist and warm
+ * sun aerial in-scattering toward the horizon/sun direction.
+ */
+export function injectVolumetricHeightFog(
+  mat: THREE.MeshStandardMaterial,
+  uniforms: HeightFogUniforms,
+  cacheKey = 'ghillie_vol_fog'
+): void {
+  const prev = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => `${cacheKey}_vfog`;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prev) prev(shader, renderer);
+    shader.uniforms.uFogHeight = uniforms.uFogHeight;
+    shader.uniforms.uFogFalloff = uniforms.uFogFalloff;
+    shader.uniforms.uFogStrength = uniforms.uFogStrength;
+    shader.uniforms.uSunDir = uniforms.uSunDir;
+    shader.uniforms.uSunScatter = uniforms.uSunScatter;
+
+    if (!shader.vertexShader.includes('varying vec3 vVfWorldPos;')) {
+      shader.vertexShader =
+        `varying vec3 vVfWorldPos;\n` +
+        shader.vertexShader.replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vec4 vfWp = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            vfWp = instanceMatrix * vfWp;
+          #endif
+          vfWp = modelMatrix * vfWp;
+          vVfWorldPos = vfWp.xyz;`
+        );
+    }
+
+    shader.fragmentShader =
+      `uniform float uFogHeight;\nuniform float uFogFalloff;\nuniform float uFogStrength;\nuniform vec3 uSunDir;\nuniform vec3 uSunScatter;\nvarying vec3 vVfWorldPos;\n` +
+      shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `#ifdef USE_FOG
+          float vfDist = length(cameraPosition - vVfWorldPos);
+          float vfHeight = clamp(exp(-(vVfWorldPos.y - uFogHeight) * uFogFalloff), 0.0, 1.0);
+          float vfMist = (1.0 - exp(-vfDist * fogDensity * 1.15)) * vfHeight * uFogStrength;
+          vec3 vfViewDir = normalize(vVfWorldPos - cameraPosition);
+          float vfSunAmt = pow(max(dot(vfViewDir, normalize(uSunDir)), 0.0), 6.0);
+          vec3 vfCol = mix(fogColor, uSunScatter, vfSunAmt * 0.55);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vfCol, clamp(vfMist, 0.0, 0.92));
+        #endif`
+      );
+  };
+}
+
+const FilmicGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uContrast: { value: 1.06 },
+    uSaturation: { value: 1.08 },
+    uVignette: { value: 0.22 },
+    uTint: { value: new THREE.Color('#fffdf8') }
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uContrast;
+    uniform float uSaturation;
+    uniform float uVignette;
+    uniform vec3 uTint;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 col = tex.rgb * uTint;
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(luma), col, uSaturation);
+      col = (col - 0.5) * uContrast + 0.5;
+      vec2 p = vUv - 0.5;
+      float vig = 1.0 - dot(p, p) * uVignette * 2.2;
+      col *= clamp(vig, 0.65, 1.0);
+      gl_FragColor = vec4(max(col, vec3(0.0)), tex.a);
+    }
+  `
+};
 
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
@@ -13,12 +111,23 @@ export class Engine {
   readonly fillLight: THREE.DirectionalLight;
   readonly hemiLight: THREE.HemisphereLight;
   readonly ambientLight: THREE.AmbientLight;
+  readonly sunDirection = new THREE.Vector3(0.55, 0.62, 0.45).normalize();
+  readonly heightFogUniforms: HeightFogUniforms;
+
+  private readonly pmremGenerator: THREE.PMREMGenerator;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private sky: Sky;
+  private cloudDome: THREE.Mesh;
+  private cloudTimeUniform = { value: 0 };
+  private cloudDensityUniform = { value: 0.48 };
+  private cloudColorUniform = { value: new THREE.Color('#f7f6f0') };
+  private cloudShadowUniform = { value: new THREE.Color('#9db0c2') };
 
   private composer: EffectComposer;
   private bloomPass: UnrealBloomPass;
+  private gradePass: ShaderPass;
+  private smaaPass: SMAAPass;
   private usePostProcessing = true;
-  private skyMesh: THREE.Mesh | null = null;
-  private skyTimeUniform = { value: 0 };
   private currentMap: MapConfig | null = null;
   private currentTime: TimeOfDay = 'day';
   private nvgActive = false;
@@ -39,52 +148,145 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#c2d3d9');
-    this.scene.fog = new THREE.FogExp2('#c2d3d9', 0.0028);
+    this.scene.fog = new THREE.FogExp2('#c2d3d9', 0.0032);
 
-    this.camera = new THREE.PerspectiveCamera(62, w / h, 0.15, 2400);
+    this.camera = new THREE.PerspectiveCamera(62, w / h, 0.15, 2600);
 
-    // Rich balanced outdoor lighting (sunlit key + cool sky bounce + soft ambient so shadows stay readable)
-    this.ambientLight = new THREE.AmbientLight('#b5c4b8', 0.62);
+    this.heightFogUniforms = {
+      uFogHeight: { value: 4.5 },
+      uFogFalloff: { value: 0.065 },
+      uFogStrength: { value: 0.82 },
+      uSunDir: { value: this.sunDirection.clone() },
+      uSunScatter: { value: new THREE.Color('#ffe8bc') }
+    };
+
+    // Physically-based Preetham-Mie Sky + PMREM Image-Based Lighting
+    this.sky = new Sky();
+    this.sky.scale.setScalar(2200);
+    this.scene.add(this.sky);
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.pmremGenerator.compileEquirectangularShader();
+
+    // Soft animated volumetric cloud layer above horizon
+    this.cloudDome = this.createCloudDome();
+    this.scene.add(this.cloudDome);
+
+    // Balanced outdoor lighting rig
+    this.ambientLight = new THREE.AmbientLight('#b8c7ba', 0.42);
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight('#c4dcf0', '#6d7a52', 1.18);
+    this.hemiLight = new THREE.HemisphereLight('#c8e0f4', '#6d7a52', 1.12);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff4de', 2.65);
+    this.sunLight = new THREE.DirectionalLight('#fff4de', 2.85);
     this.sunLight.position.set(110, 145, 85);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 15;
-    this.sunLight.shadow.camera.far = 380;
-    const d = 82;
+    this.sunLight.shadow.camera.far = 420;
+    const d = 96;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.035;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.032;
     this.scene.add(this.sunLight);
     this.scene.add(this.shadowTarget);
     this.sunLight.target = this.shadowTarget;
 
-    // Gentle cool rim/fill light from opposite side to prevent pitch-black backlit silhouettes
-    this.fillLight = new THREE.DirectionalLight('#9cbbe0', 0.55);
-    this.fillLight.position.set(-90, 60, -80);
+    // Gentle cool sky bounce fill from opposite azimuth
+    this.fillLight = new THREE.DirectionalLight('#9cbce0', 0.58);
+    this.fillLight.position.set(-90, 62, -85);
     this.scene.add(this.fillLight);
 
-    // Subtle bloom post-processing (sun glint, scope glare, muzzle flash, waterfall mist)
+    // High-craft post-processing: Render -> Subtle Bloom -> Filmic Grade -> SMAA -> Output
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.45, 0.86);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.42, 0.88);
     this.composer.addPass(this.bloomPass);
+    this.gradePass = new ShaderPass(FilmicGradeShader);
+    this.composer.addPass(this.gradePass);
+    this.smaaPass = new SMAAPass(w, h);
+    this.composer.addPass(this.smaaPass);
     this.composer.addPass(new OutputPass());
 
     window.addEventListener('resize', this.handleResize);
+  }
+
+  private createCloudDome(): THREE.Mesh {
+    const geo = new THREE.SphereGeometry(2050, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTime: this.cloudTimeUniform,
+        uDensity: this.cloudDensityUniform,
+        uSunDir: { value: this.sunDirection },
+        uCloudColor: this.cloudColorUniform,
+        uShadowColor: this.cloudShadowUniform
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uDensity;
+        uniform vec3 uSunDir;
+        uniform vec3 uCloudColor;
+        uniform vec3 uShadowColor;
+        varying vec3 vDir;
+
+        float hash(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+        float fbm(vec2 p) {
+          float s = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 5; i++) {
+            s += vnoise(p) * a;
+            p *= 2.04;
+            a *= 0.5;
+          }
+          return s;
+        }
+        void main() {
+          float elev = max(vDir.y, 0.0);
+          if (elev < 0.03) discard;
+          vec2 uv = vDir.xz / (elev + 0.22) * 1.1 + vec2(uTime * 0.008, uTime * 0.003);
+          float n = fbm(uv);
+          float c = smoothstep(0.82 - uDensity * 0.42, 0.96, n);
+          float horizonFade = smoothstep(0.03, 0.24, elev);
+          float sunLit = 0.55 + 0.45 * pow(max(dot(vDir, normalize(uSunDir)), 0.0), 3.0);
+          vec3 col = mix(uShadowColor, uCloudColor, clamp(n * sunLit + 0.22, 0.0, 1.0));
+          gl_FragColor = vec4(col, c * horizonFade * 0.72);
+        }
+      `
+    });
+    return new THREE.Mesh(geo, mat);
   }
 
   private handleResize = (): void => {
@@ -95,6 +297,7 @@ export class Engine {
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.bloomPass.setSize(w, h);
+    this.smaaPass.setSize(w, h);
   };
 
   applyGraphics(quality: GraphicsQuality, shadowsEnabled: boolean): void {
@@ -106,14 +309,17 @@ export class Engine {
       this.renderer.setPixelRatio(1);
       this.sunLight.shadow.mapSize.set(1024, 1024);
       this.usePostProcessing = false;
+      this.smaaPass.enabled = false;
     } else if (quality === 'balanced') {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.5));
+      this.renderer.setPixelRatio(Math.min(dpr, 1.25));
       this.sunLight.shadow.mapSize.set(2048, 2048);
       this.usePostProcessing = true;
+      this.smaaPass.enabled = true;
     } else {
       this.renderer.setPixelRatio(Math.min(dpr, 2));
       this.sunLight.shadow.mapSize.set(2048, 2048);
       this.usePostProcessing = true;
+      this.smaaPass.enabled = true;
     }
     this.sunLight.shadow.map?.dispose();
     this.sunLight.shadow.map = null;
@@ -124,88 +330,157 @@ export class Engine {
     this.currentTime = timeOfDay;
     this.nvgActive = nvg;
 
-    let skyTop = new THREE.Color(map.skyTop);
-    let skyHorizon = new THREE.Color(map.skyHorizon);
     let fogColor = new THREE.Color(map.fogColor);
     let fogDensity = map.fogDensity;
-    let sunIntensity = Math.max(2.35, map.sunIntensity * 1.08);
+    let sunIntensity = Math.max(2.45, map.sunIntensity * 1.06);
     let sunColor = new THREE.Color(map.sunColor);
-    let hemiIntensity = 1.18;
-    let ambIntensity = 0.62;
-    let fillIntensity = 0.55;
-    let exposure = 1.12;
-    let cloudDensity = 0.46;
-    let sunDir = new THREE.Vector3(110, 130, 80);
+    let hemiIntensity = 1.12;
+    let ambIntensity = 0.42;
+    let fillIntensity = 0.58;
+    let exposure = 0.86;
+    let turbidity = 3.2;
+    let rayleigh = 1.65;
+    let mieCoeff = 0.0045;
+    let mieDir = 0.78;
+    let elevDeg = 34;
+    let azimDeg = 132;
+    let cloudDensity = 0.48;
+    let cloudColor = new THREE.Color('#f7f6f0');
+    let cloudShadow = new THREE.Color('#9db0c2');
+    let scatter = new THREE.Color('#ffe5b4');
+
+    if (map.id === 'factory_desert') {
+      turbidity = 6.5;
+      rayleigh = 1.15;
+      elevDeg = 28;
+      scatter.set('#f5dec0');
+    } else if (map.id === 'snow_mountains') {
+      turbidity = 2.1;
+      rayleigh = 1.9;
+      cloudDensity = 0.54;
+      scatter.set('#eef6ff');
+    }
 
     if (timeOfDay === 'dusk') {
-      skyTop.set('#31446b');
-      skyHorizon.set('#d98d62');
-      fogColor.set('#947b6e');
-      fogDensity = map.fogDensity * 1.15;
-      sunColor.set('#ffbe82');
+      elevDeg = 7;
+      azimDeg = -65;
+      turbidity = 9.0;
+      rayleigh = 3.2;
+      fogColor.set('#967a6c');
+      fogDensity = map.fogDensity * 1.18;
+      sunColor.set('#ffae6b');
       sunIntensity = 1.95;
-      hemiIntensity = 0.78;
-      ambIntensity = 0.45;
-      fillIntensity = 0.42;
-      exposure = 1.06;
-      cloudDensity = 0.58;
-      sunDir.set(-140, 42, 105);
-    } else if (timeOfDay === 'overcast') {
-      skyTop.set('#849099');
-      skyHorizon.set('#e2dfd2');
-      fogColor.set('#cccac0');
-      fogDensity = map.fogDensity * 1.25;
-      sunColor.set('#fff7e8');
-      sunIntensity = 1.65;
-      hemiIntensity = 1.32;
-      ambIntensity = 0.72;
-      fillIntensity = 0.6;
-      exposure = 1.08;
-      cloudDensity = 0.78;
-      sunDir.set(60, 180, -40);
-    } else if (timeOfDay === 'night') {
-      skyTop.set('#0a1424');
-      skyHorizon.set('#22334a');
-      fogColor.set('#162334');
-      fogDensity = map.fogDensity * 1.45;
-      sunColor.set('#9ab8de');
-      sunIntensity = 0.75;
-      hemiIntensity = 0.36;
-      ambIntensity = 0.24;
-      fillIntensity = 0.2;
+      hemiIntensity = 0.75;
+      ambIntensity = 0.36;
+      fillIntensity = 0.38;
       exposure = 0.92;
-      cloudDensity = 0.38;
-      sunDir.set(-80, 130, -90);
+      cloudDensity = 0.58;
+      cloudColor.set('#ffd0aa');
+      cloudShadow.set('#635f73');
+      scatter.set('#ffaa66');
+    } else if (timeOfDay === 'overcast') {
+      turbidity = 12.0;
+      rayleigh = 0.55;
+      elevDeg = 46;
+      fogColor.set('#cbc8be');
+      fogDensity = map.fogDensity * 1.25;
+      sunColor.set('#f5f1e6');
+      sunIntensity = 1.6;
+      hemiIntensity = 1.32;
+      ambIntensity = 0.56;
+      fillIntensity = 0.62;
+      exposure = 0.92;
+      cloudDensity = 0.85;
+      cloudColor.set('#e5e3db');
+      cloudShadow.set('#8f979e');
+      scatter.set('#ebe6da');
+    } else if (timeOfDay === 'night') {
+      elevDeg = -8;
+      turbidity = 1.2;
+      rayleigh = 0.4;
+      fogColor.set('#142030');
+      fogDensity = map.fogDensity * 1.4;
+      sunColor.set('#8fb0d8');
+      sunIntensity = 0.7;
+      hemiIntensity = 0.32;
+      ambIntensity = 0.2;
+      fillIntensity = 0.18;
+      exposure = 0.85;
+      cloudDensity = 0.35;
+      cloudColor.set('#2b3b50');
+      cloudShadow.set('#0e1622');
+      scatter.set('#2a3e58');
     }
 
     if (nvg) {
-      skyTop.set('#0a2412');
-      skyHorizon.set('#2d6338');
       fogColor.set('#1c4224');
       fogDensity = Math.max(0.0014, map.fogDensity * 0.65);
       sunColor.set('#b2ffc4');
       sunIntensity = Math.max(sunIntensity, 2.2);
-      hemiIntensity = 1.48;
-      ambIntensity = 1.05;
+      hemiIntensity = 1.45;
+      ambIntensity = 0.92;
       fillIntensity = 0.5;
-      exposure = 1.46;
+      exposure = 1.28;
+      scatter.set('#44a85a');
     }
 
+    // Configure physically-based THREE.Sky uniforms
+    const phi = THREE.MathUtils.degToRad(90 - elevDeg);
+    const theta = THREE.MathUtils.degToRad(azimDeg);
+    this.sunDirection.setFromSphericalCoords(1, phi, theta).normalize();
+
+    const skyUniforms = this.sky.material.uniforms;
+    skyUniforms['turbidity'].value = turbidity;
+    skyUniforms['rayleigh'].value = rayleigh;
+    skyUniforms['mieCoefficient'].value = mieCoeff;
+    skyUniforms['mieDirectionalG'].value = mieDir;
+    skyUniforms['sunPosition'].value.copy(this.sunDirection);
+    this.sky.visible = !nvg;
+    this.cloudDome.visible = !nvg;
+    this.cloudDensityUniform.value = cloudDensity;
+    this.cloudColorUniform.value.copy(cloudColor);
+    this.cloudShadowUniform.value.copy(cloudShadow);
+
+    // Bake live Sky environment via PMREM for realistic PBR reflections & IBL!
+    if (!nvg && timeOfDay !== 'night') {
+      const envScene = new THREE.Scene();
+      const skyClone = this.sky.clone();
+      skyClone.material = this.sky.material.clone();
+      envScene.add(skyClone);
+      this.envRenderTarget?.dispose();
+      this.envRenderTarget = this.pmremGenerator.fromScene(envScene, 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
+      this.scene.environmentIntensity = timeOfDay === 'overcast' ? 0.65 : 0.78;
+      (skyClone.material as THREE.Material).dispose();
+    } else {
+      this.scene.environment = null;
+    }
+
+    // Update lighting & volumetric height fog uniforms
     this.scene.background = fogColor.clone();
     this.scene.fog = new THREE.FogExp2(fogColor.getHex(), fogDensity);
     this.sunLight.color.copy(sunColor);
     this.sunLight.intensity = sunIntensity;
-    this.sunLight.position.copy(this.shadowTarget.position).add(sunDir);
+    const sunOffset = this.sunDirection.clone().multiplyScalar(170);
+    this.sunLight.position.copy(this.shadowTarget.position).add(sunOffset);
     this.sunLight.castShadow = this.shadowsEnabled && (timeOfDay !== 'night' || nvg);
     this.hemiLight.intensity = hemiIntensity;
-    this.hemiLight.color.copy(skyTop).lerp(new THREE.Color('#ffffff'), 0.45);
-    this.hemiLight.groundColor.set(nvg ? '#2a4a2e' : map.id === 'snow_mountains' ? '#9aa8b8' : '#738254');
+    this.hemiLight.color.set(nvg ? '#75ff98' : timeOfDay === 'dusk' ? '#f2c1a0' : '#cbe0f4');
+    this.hemiLight.groundColor.set(nvg ? '#2a4a2e' : map.id === 'snow_mountains' ? '#9cb0c4' : '#6f7e52');
     this.ambientLight.intensity = ambIntensity;
-    this.ambientLight.color.set(nvg ? '#85ff9f' : '#d2dcd0');
+    this.ambientLight.color.set(nvg ? '#85ff9f' : '#cad6c8');
     this.fillLight.intensity = fillIntensity;
     this.renderer.toneMappingExposure = exposure;
 
-    this.updateSkyDome(skyTop, skyHorizon, sunDir.clone().normalize(), sunColor, cloudDensity);
+    this.heightFogUniforms.uFogHeight.value = map.waterLevel > -15 ? map.waterLevel + 3.5 : 1.5;
+    this.heightFogUniforms.uFogFalloff.value = map.id === 'forest_ravine' ? 0.085 : 0.055;
+    this.heightFogUniforms.uFogStrength.value = map.id === 'forest_ravine' ? 0.88 : 0.62;
+    this.heightFogUniforms.uSunDir.value.copy(this.sunDirection);
+    this.heightFogUniforms.uSunScatter.value.copy(scatter);
+
+    this.gradePass.uniforms.uTint.value.set(
+      nvg ? '#9dffb2' : timeOfDay === 'dusk' ? '#fff0de' : '#fffdf8'
+    );
   }
 
   setNvg(active: boolean): void {
@@ -214,113 +489,15 @@ export class Engine {
   }
 
   updateAtmosphereTime(elapsedSec: number): void {
-    this.skyTimeUniform.value = elapsedSec;
+    this.cloudTimeUniform.value = elapsedSec;
   }
 
   updateShadowFocus(x: number, y: number, z: number): void {
     const snappedX = Math.round(x / 4) * 4;
     const snappedZ = Math.round(z / 4) * 4;
-    const offset = new THREE.Vector3().subVectors(this.sunLight.position, this.shadowTarget.position);
+    const offset = this.sunDirection.clone().multiplyScalar(170);
     this.shadowTarget.position.set(snappedX, y, snappedZ);
     this.sunLight.position.set(snappedX + offset.x, y + offset.y, snappedZ + offset.z);
-  }
-
-  private updateSkyDome(
-    top: THREE.Color,
-    horizon: THREE.Color,
-    sunDir: THREE.Vector3,
-    sunColor: THREE.Color,
-    cloudDensity: number
-  ): void {
-    if (this.skyMesh) {
-      this.scene.remove(this.skyMesh);
-      (this.skyMesh.material as THREE.ShaderMaterial).dispose();
-      this.skyMesh.geometry.dispose();
-    }
-    const geo = new THREE.SphereGeometry(2000, 32, 20);
-    const mat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uTop: { value: top },
-        uHorizon: { value: horizon },
-        uSunDir: { value: sunDir },
-        uSunColor: { value: sunColor },
-        uCloudDensity: { value: cloudDensity },
-        uTime: this.skyTimeUniform
-      },
-      vertexShader: /* glsl */ `
-        varying vec3 vWorldDir;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldDir = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uTop;
-        uniform vec3 uHorizon;
-        uniform vec3 uSunDir;
-        uniform vec3 uSunColor;
-        uniform float uCloudDensity;
-        uniform float uTime;
-        varying vec3 vWorldDir;
-
-        float hash21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
-        }
-
-        float vnoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          float a = hash21(i);
-          float b = hash21(i + vec2(1.0, 0.0));
-          float c = hash21(i + vec2(0.0, 1.0));
-          float d = hash21(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-        }
-
-        float fbmCloud(vec2 p) {
-          float s = 0.0;
-          float a = 0.5;
-          for (int i = 0; i < 4; i++) {
-            s += vnoise(p) * a;
-            p *= 2.04;
-            a *= 0.5;
-          }
-          return s;
-        }
-
-        void main() {
-          vec3 dir = normalize(vWorldDir);
-          float h = clamp(dir.y, 0.0, 1.0);
-          vec3 col = mix(uHorizon, uTop, pow(h, 0.52));
-
-          // Sun Mie halo & bright crisp solar disc
-          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-          col += uSunColor * pow(sunDot, 12.0) * 0.28;
-          col += uSunColor * pow(sunDot, 180.0) * 0.72;
-          col += uSunColor * smoothstep(0.9988, 0.9996, sunDot) * 1.15;
-
-          // Drifting volumetric cloud deck
-          if (dir.y > 0.02) {
-            vec2 uv = dir.xz / (dir.y + 0.18) * 1.15 + vec2(uTime * 0.008, uTime * 0.004);
-            float n = fbmCloud(uv);
-            float cloud = smoothstep(0.84 - uCloudDensity * 0.45, 0.96, n) * smoothstep(0.02, 0.22, dir.y);
-            vec3 cloudCol = mix(uHorizon * 1.06, vec3(0.98, 0.98, 0.95) + uSunColor * 0.18, 0.65 + sunDot * 0.3);
-            col = mix(col, cloudCol, cloud * 0.78);
-          }
-
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `
-    });
-    this.skyMesh = new THREE.Mesh(geo, mat);
-    this.scene.add(this.skyMesh);
   }
 
   render(): void {
@@ -333,6 +510,8 @@ export class Engine {
 
   dispose(): void {
     window.removeEventListener('resize', this.handleResize);
+    this.envRenderTarget?.dispose();
+    this.pmremGenerator.dispose();
     this.renderer.dispose();
   }
 }

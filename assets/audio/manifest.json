@@ -2,6 +2,7 @@
   "textures": [
     "bark.png",
     "bark_n.png",
+    "bark_r.png",
     "bush_foliage.png",
     "dry_grass_tuft.png",
     "fern_cluster.png",
@@ -13,18 +14,26 @@
     "snow_tuft.png",
     "terrain_concrete.png",
     "terrain_concrete_n.png",
+    "terrain_concrete_r.png",
     "terrain_forest.png",
     "terrain_forest_n.png",
+    "terrain_forest_r.png",
     "terrain_meadow.png",
     "terrain_meadow_n.png",
+    "terrain_meadow_r.png",
     "terrain_rock.png",
     "terrain_rock_n.png",
+    "terrain_rock_r.png",
     "terrain_rust.png",
     "terrain_rust_n.png",
+    "terrain_rust_r.png",
     "terrain_sand.png",
     "terrain_sand_n.png",
+    "terrain_sand_r.png",
     "terrain_snow.png",
     "terrain_snow_n.png",
+    "terrain_snow_r.png",
+    "water_normals.png",
     "wildflower_tuft.png"
   ],
   "audio": [
@@ -42,5 +51,5 @@
     "trinket_find.wav",
     "uav_ping.wav"
   ],
-  "generatedAt": "2026-12-19T10:51:14.650Z"
+  "generatedAt": "2026-12-19T11:01:21.628Z"
 }

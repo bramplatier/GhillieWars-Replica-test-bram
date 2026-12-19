@@ -74,12 +74,14 @@ export class TacticalHUD {
           <div class="hud-pill">ALIVE <span class="val">${snap.aliveCount}/${snap.totalCount}</span></div>
           <div class="hud-pill">ZONE ${snap.zoneStage} <span class="val">${formatClock(snap.zoneCountdown)}</span></div>
           <div class="hud-pill">KILLS <span class="val">${snap.playerKills}</span></div>
+          <div class="hud-pill" style="opacity:0.82">${snap.fps} FPS</div>
         `
         : snap.mode === 'tdm' || snap.mode === 'ctf'
           ? `
             <div class="hud-pill">ALPHA <span class="val" style="color:#6ec477">${snap.scoreAlpha}</span></div>
             <div class="hud-pill">BRAVO <span class="val" style="color:#e0684f">${snap.scoreBravo}</span></div>
             <div class="hud-pill">TIME <span class="val">${formatClock(snap.roundTimer)}</span></div>
+            <div class="hud-pill" style="opacity:0.82">${snap.fps} FPS</div>
           `
           : `
             <div class="hud-pill">KILLS <span class="val">${snap.playerKills}</span></div>
@@ -110,7 +112,7 @@ export class TacticalHUD {
 
     const spectateHtml =
       snap.phase === 'spectate'
-        ? `<div class="hud-banner" style="top:auto;bottom:92px;">SPECTATING: ${snap.spectateTargetName ?? '—'} · WAIT FOR ROUND END</div>`
+        ? `<div class="hud-banner" style="top:auto;bottom:92px;">SPECTATING: <strong>${snap.spectateTargetName ?? '—'}</strong> · [Q/E] SWITCH SNIPER</div>`
         : '';
 
     const killFeedHtml = snap.killFeed

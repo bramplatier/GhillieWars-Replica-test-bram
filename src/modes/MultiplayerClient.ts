@@ -47,6 +47,7 @@ export class MultiplayerClient {
   private listeners = new Map<string, Set<(msg: Record<string, unknown>) => void>>();
   connected = false;
   clientId = '';
+  sessionToken = '';
   currentRoom: RoomSummary | null = null;
   isHost = false;
   lastInit: OnlineMatchInit | null = null;
@@ -106,7 +107,13 @@ export class MultiplayerClient {
       this.ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
-          if (msg.type === 'welcome') this.clientId = String(msg.id ?? '');
+          if (msg.type === 'welcome') {
+            this.clientId = String(msg.id ?? '');
+            this.sessionToken = String(msg.sessionToken ?? '');
+            if (this.sessionToken) {
+              try { sessionStorage.setItem('gw_session_token', this.sessionToken); } catch { /* ignore */ }
+            }
+          }
           if (msg.type === 'room_joined' || msg.type === 'room_updated') {
             this.currentRoom = msg.room as RoomSummary;
             this.isHost = this.currentRoom.hostId === this.clientId;
@@ -182,6 +189,19 @@ export class MultiplayerClient {
 
   startRoom(): void {
     this.send({ type: 'start_room' });
+  }
+
+  nextRound(): void {
+    this.send({ type: 'next_round' });
+  }
+
+  reconnectWithStoredToken(): void {
+    try {
+      const tok = sessionStorage.getItem('gw_session_token');
+      if (tok) this.send({ type: 'reconnect_room', sessionToken: tok });
+    } catch {
+      // ignore
+    }
   }
 
   sendState(state: RemotePlayerStatePayload): void {

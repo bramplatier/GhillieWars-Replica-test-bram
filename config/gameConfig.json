@@ -48,6 +48,7 @@
       "scoreLimit": 12,
       "botCount": 4,
       "respawnDelay": 3.0,
+      "uavEnabled": false,
       "uavIntervalSeconds": 50,
       "uavDurationSeconds": 5.5
     },

@@ -101,7 +101,13 @@ server.on('upgrade', (request, socket, head) => {
  * }>}
  */
 const rooms = new Map();
+/** @type {Map<string, { code: string, playerId: string, timer: NodeJS.Timeout }>} */
+const disconnectSessions = new Map();
 let clientSeq = 1;
+
+function makeToken() {
+  return `${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
 
 function makeRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -143,6 +149,8 @@ function serializeRoom(r) {
     maxPlayers: r.maxPlayers,
     fillBots: r.fillBots,
     durationSeconds: r.durationSeconds,
+    roundNumber: r.roundNumber || 1,
+    uavEnabled: Boolean(r.uavEnabled),
     playerCount: r.players.size,
     started: r.started,
     roster: Array.from(r.players.values()).map((p) => ({
@@ -153,7 +161,8 @@ function serializeRoom(r) {
       camoLoadout: p.camoLoadout,
       alive: p.alive,
       kills: p.kills,
-      deaths: p.deaths
+      deaths: p.deaths,
+      roundWins: p.roundWins || 0
     }))
   };
 }
@@ -179,12 +188,13 @@ function generateSpawns(room) {
 }
 
 wss.on('connection', (ws) => {
-  const clientId = `p_${clientSeq++}`;
+  let clientId = `p_${clientSeq++}`;
+  const sessionToken = makeToken();
   /** @type {string | null} */
   let currentRoomCode = null;
   let playerName = `Sniper-${clientSeq - 1}`;
 
-  send(ws, { type: 'welcome', id: clientId });
+  send(ws, { type: 'welcome', id: clientId, sessionToken });
 
   ws.on('message', (raw) => {
     let msg;
@@ -195,6 +205,32 @@ wss.on('connection', (ws) => {
     }
 
     switch (msg.type) {
+      case 'reconnect_room': {
+        const tok = String(msg.sessionToken || '');
+        const pending = disconnectSessions.get(tok);
+        if (!pending) {
+          send(ws, { type: 'error', message: 'Reconnect session expired.' });
+          return;
+        }
+        const room = rooms.get(pending.code);
+        const rec = room?.players.get(pending.playerId);
+        if (!room || !rec) {
+          disconnectSessions.delete(tok);
+          send(ws, { type: 'error', message: 'Room no longer exists.' });
+          return;
+        }
+        clearTimeout(pending.timer);
+        disconnectSessions.delete(tok);
+        clientId = rec.id;
+        playerName = rec.name;
+        rec.ws = ws;
+        rec.disconnected = false;
+        currentRoomCode = room.code;
+        send(ws, { type: 'room_joined', room: serializeRoom(room), host: room.hostId === clientId, reconnected: true });
+        pushRoomUpdate(room);
+        break;
+      }
+
       case 'list_rooms': {
         send(ws, {
           type: 'rooms_list',
@@ -217,6 +253,8 @@ wss.on('connection', (ws) => {
           timeOfDay: String(msg.timeOfDay || 'day'),
           maxPlayers,
           fillBots: msg.fillBots !== undefined ? Boolean(msg.fillBots) : true,
+          uavEnabled: Boolean(msg.uavEnabled),
+          roundNumber: 1,
           durationSeconds: Math.min(900, Math.max(120, Number(msg.durationSeconds) || 270)),
           started: false,
           players: new Map()
@@ -230,6 +268,8 @@ wss.on('connection', (ws) => {
           alive: true,
           kills: 0,
           deaths: 0,
+          roundWins: 0,
+          sessionToken,
           camoLoadout: msg.camoLoadout || defaultCamo(),
           state: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, stance: 'crouch', speed: 0, alive: true, isScoped: false }
         });
@@ -261,6 +301,8 @@ wss.on('connection', (ws) => {
           alive: true,
           kills: 0,
           deaths: 0,
+          roundWins: 0,
+          sessionToken,
           camoLoadout: msg.camoLoadout || defaultCamo(),
           state: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, stance: 'crouch', speed: 0, alive: true, isScoped: false }
         });
@@ -299,18 +341,20 @@ wss.on('connection', (ws) => {
         break;
       }
 
-      case 'start_room': {
+      case 'start_room':
+      case 'next_round': {
         const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
         if (!room || room.hostId !== clientId) return;
+        if (msg.type === 'next_round') room.roundNumber = (room.roundNumber || 1) + 1;
+        else room.roundNumber = 1;
         room.started = true;
         for (const p of room.players.values()) {
           p.health = 100;
           p.alive = true;
-          p.kills = 0;
-          p.deaths = 0;
         }
         const init = {
           matchSeed: Math.floor(Math.random() * 1000000),
+          roundNumber: room.roundNumber,
           zoneAngle: Math.random() * Math.PI * 2,
           windDirRad: Math.random() * Math.PI * 2,
           spawns: generateSpawns(room)
@@ -379,6 +423,22 @@ wss.on('connection', (ws) => {
             rifleId: String(msg.rifleId || 'm24'),
             room: serializeRoom(room)
           });
+
+          // Authoritative round-end detection for pure-human Battle Royale rounds
+          if (room.mode === 'battle_royale' && !room.fillBots) {
+            const alivePlayers = Array.from(room.players.values()).filter((p) => p.alive);
+            if (alivePlayers.length === 1 && room.players.size >= 2) {
+              const winner = alivePlayers[0];
+              winner.roundWins = (winner.roundWins || 0) + 1;
+              broadcast(room, {
+                type: 'round_over',
+                winnerId: winner.id,
+                winnerName: winner.name,
+                roundNumber: room.roundNumber || 1,
+                room: serializeRoom(room)
+              });
+            }
+          }
         } else {
           send(target.ws, {
             type: 'player_damaged',
@@ -418,19 +478,42 @@ wss.on('connection', (ws) => {
       }
 
       case 'leave_room': {
-        leaveCurrentRoom();
+        leaveCurrentRoom(true);
         break;
       }
     }
   });
 
-  function leaveCurrentRoom() {
+  function leaveCurrentRoom(permanent = false) {
     if (!currentRoomCode) return;
     const room = rooms.get(currentRoomCode);
     if (!room) {
       currentRoomCode = null;
       return;
     }
+    const rec = room.players.get(clientId);
+    // Grace window (30s) so accidentally dropped players can reconnect to their seat!
+    if (!permanent && rec && rec.sessionToken && room.started) {
+      rec.disconnected = true;
+      const tok = rec.sessionToken;
+      const code = currentRoomCode;
+      const timer = setTimeout(() => {
+        disconnectSessions.delete(tok);
+        const r = rooms.get(code);
+        if (!r) return;
+        const p = r.players.get(rec.id);
+        if (p && p.disconnected) {
+          r.players.delete(rec.id);
+          broadcast(r, { type: 'player_left', id: rec.id, name: rec.name });
+          if (r.players.size === 0) rooms.delete(code);
+          else pushRoomUpdate(r);
+        }
+      }, 30000);
+      disconnectSessions.set(tok, { code, playerId: rec.id, timer });
+      currentRoomCode = null;
+      return;
+    }
+
     room.players.delete(clientId);
     broadcast(room, { type: 'player_left', id: clientId, name: playerName });
     if (room.players.size === 0) {
@@ -449,7 +532,7 @@ wss.on('connection', (ws) => {
     currentRoomCode = null;
   }
 
-  ws.on('close', leaveCurrentRoom);
+  ws.on('close', () => leaveCurrentRoom(false));
 });
 
 server.listen(PORT, '0.0.0.0', () => {

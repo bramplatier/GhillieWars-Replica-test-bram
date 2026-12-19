@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Water } from 'three/examples/jsm/objects/Water.js';
 import type { AssetLoader } from '../core/AssetLoader';
 import type { MapConfig, SurfaceType } from '../types/game';
 import type { FoliageSystem } from './FoliageSystem';
@@ -34,7 +35,7 @@ export class MapBuilder {
     1: new THREE.Vector3(-60, 0, 40),
     2: new THREE.Vector3(60, 0, -40)
   };
-  private waterMesh: THREE.Mesh | null = null;
+  private water: Water | null = null;
   private snowParticles: THREE.Points | null = null;
   private waterfallMist: THREE.Points | null = null;
   private dustMotes: THREE.Points | null = null;
@@ -45,7 +46,8 @@ export class MapBuilder {
     private readonly foliage: FoliageSystem,
     private readonly map: MapConfig,
     private readonly assetLoader: AssetLoader,
-    discoveredTrinkets: string[]
+    discoveredTrinkets: string[],
+    private readonly sunDirection = new THREE.Vector3(0.55, 0.62, 0.45)
   ) {
     this.buildWaterPlane();
     this.buildMapLandmarks();
@@ -73,10 +75,12 @@ export class MapBuilder {
     const repY = Math.max(1, h / 4);
     const tex = this.assetLoader.cloneRepeated(texFile, repX, repY);
     const nTex = this.assetLoader.cloneRepeated(texFile.replace(/\.png$/, '_n.png'), repX, repY);
+    const rTex = this.assetLoader.cloneRepeated(texFile.replace(/\.png$/, '_r.png'), repX, repY);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       normalMap: nTex,
       normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: rTex,
       color: new THREE.Color(tint),
       roughness: surface === 'rust' ? 0.82 : 0.9,
       metalness: surface === 'rust' ? 0.28 : 0.04
@@ -111,11 +115,13 @@ export class MapBuilder {
     geo.computeVertexNormals();
     const tex = this.assetLoader.cloneRepeated('terrain_rock.png', 2, 2);
     const nTex = this.assetLoader.cloneRepeated('terrain_rock_n.png', 2, 2);
+    const rTex = this.assetLoader.cloneRepeated('terrain_rock_r.png', 2, 2);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       normalMap: nTex,
       normalScale: new THREE.Vector2(1.5, 1.5),
-      roughness: 0.92
+      roughnessMap: rTex,
+      roughness: 0.88
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y + radius * 0.22 * squashY, z);
@@ -159,20 +165,25 @@ export class MapBuilder {
 
   private buildWaterPlane(): void {
     if (this.map.waterLevel < -15) return;
-    const size = this.map.size * 1.4;
-    const geo = new THREE.PlaneGeometry(size, size, 32, 32);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({
-      color: this.map.id === 'coast_dunes' ? '#2c6887' : '#2a4d54',
-      roughness: 0.16,
-      metalness: 0.45,
-      transparent: true,
-      opacity: 0.82
+    const size = this.map.size * 1.65;
+    const geo = new THREE.PlaneGeometry(size, size);
+    const waterNormals = this.assetLoader.getTexture('water_normals.png');
+    waterNormals.wrapS = THREE.RepeatWrapping;
+    waterNormals.wrapT = THREE.RepeatWrapping;
+
+    this.water = new Water(geo, {
+      textureWidth: 512,
+      textureHeight: 512,
+      waterNormals,
+      sunDirection: this.sunDirection.clone().normalize(),
+      sunColor: 0xfff3d6,
+      waterColor: this.map.id === 'coast_dunes' ? 0x1e5c78 : 0x1f4048,
+      distortionScale: this.map.id === 'coast_dunes' ? 2.4 : 1.35,
+      fog: true
     });
-    this.waterMesh = new THREE.Mesh(geo, mat);
-    this.waterMesh.position.y = this.map.waterLevel;
-    this.waterMesh.receiveShadow = true;
-    this.group.add(this.waterMesh);
+    this.water.rotation.x = -Math.PI / 2;
+    this.water.position.y = this.map.waterLevel;
+    this.group.add(this.water);
   }
 
   private buildMapLandmarks(): void {
@@ -537,8 +548,8 @@ export class MapBuilder {
       b.rotation.y = -a;
     });
 
-    if (this.waterMesh) {
-      this.waterMesh.position.y = this.map.waterLevel + Math.sin(elapsedSec * 1.1) * 0.04;
+    if (this.water) {
+      this.water.material.uniforms['time'].value += dt * 0.55;
     }
   }
 }

@@ -65,6 +65,7 @@ export const GAME_CONFIG = gameConfigRaw as {
       scoreLimit: number;
       botCount: number;
       respawnDelay: number;
+      uavEnabled: boolean;
       uavIntervalSeconds: number;
       uavDurationSeconds: number;
     };
