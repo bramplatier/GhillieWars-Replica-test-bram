@@ -1,0 +1,23 @@
+{
+  "character": {
+    "zones": ["head", "body", "hands", "legs", "feet"],
+    "tuftCardsPerZone": {
+      "head": 14,
+      "body": 28,
+      "hands": 6,
+      "legs": 14,
+      "feet": 6
+    },
+    "proportions": {
+      "standHeight": 1.72,
+      "crouchHeight": 1.18,
+      "proneHeight": 0.42
+    }
+  },
+  "rifles": {
+    "m24": { "barrelLength": 0.64, "stockLength": 0.46, "scopeLength": 0.31, "magStyle": "internal" },
+    "m40a3": { "barrelLength": 0.68, "stockLength": 0.48, "scopeLength": 0.33, "magStyle": "internal" },
+    "vz54": { "barrelLength": 0.72, "stockLength": 0.50, "scopeLength": 0.28, "magStyle": "classic" },
+    "vss": { "barrelLength": 0.48, "stockLength": 0.40, "scopeLength": 0.24, "magStyle": "curved" }
+  }
+}

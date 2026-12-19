@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180" width="360" height="180">
+  <defs>
+    <filter id="ds" x="-10%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0b0d0a" flood-opacity="0.72"/>
+    </filter>
+  </defs>
+  <g filter="url(#ds)" fill="#EAE7DC" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="800" text-anchor="start">
+    <text x="20" y="76" font-size="68" letter-spacing="6">GHILLIE</text>
+    <text x="20" y="146" font-size="68" letter-spacing="10">WARS</text>
+  </g>
+  <rect x="22" y="158" width="160" height="3" fill="#c3b27e" opacity="0.85"/>
+</svg>

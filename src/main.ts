@@ -1,0 +1,361 @@
+import * as THREE from 'three';
+import './ui/styles.css';
+import { AssetLoader } from './core/AssetLoader';
+import { AudioManager } from './core/AudioManager';
+import { getMapConfig } from './core/ConfigData';
+import { Engine } from './core/Engine';
+import { InputManager } from './core/InputManager';
+import { StorageManager } from './core/StorageManager';
+import { GhillieCharacter } from './entities/GhillieCharacter';
+import { MatchManager } from './modes/MatchManager';
+import { MultiplayerClient } from './modes/MultiplayerClient';
+import { CustomizeScreen } from './ui/CustomizeScreen';
+import { MainMenu } from './ui/MainMenu';
+import { OpticsOverlay } from './ui/OpticsOverlay';
+import { QuickCamoOverlay } from './ui/QuickCamoOverlay';
+import { TacticalHUD } from './ui/TacticalHUD';
+import { TacticalMapOverlay } from './ui/TacticalMapOverlay';
+import type { MatchConfig, MatchSummary } from './types/game';
+import { FoliageSystem } from './world/FoliageSystem';
+import { MapBuilder } from './world/MapBuilder';
+import { TerrainSystem } from './world/TerrainSystem';
+
+type AppState = 'menu' | 'customize' | 'playing';
+
+class GhillieWarsApp {
+  private readonly engine: Engine;
+  private readonly input: InputManager;
+  private readonly audio: AudioManager;
+  private readonly storage: StorageManager;
+  private readonly assetLoader: AssetLoader;
+  private readonly mp: MultiplayerClient;
+  private readonly uiRoot: HTMLElement;
+  private readonly optics: OpticsOverlay;
+  private readonly hud: TacticalHUD;
+  private readonly mapOverlay: TacticalMapOverlay;
+  private readonly quickCamo: QuickCamoOverlay;
+  private mainMenu!: MainMenu;
+  private customize!: CustomizeScreen;
+
+  private dioramaGroup = new THREE.Group();
+  private dioramaFoliage: FoliageSystem | null = null;
+  private match: MatchManager | null = null;
+  private state: AppState = 'menu';
+  private paused = false;
+  private pauseEl: HTMLDivElement;
+  private summaryEl: HTMLDivElement;
+  private lastTime = performance.now();
+  private elapsedSec = 0;
+
+  constructor() {
+    const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+    const opticsCanvas = document.getElementById('optics-canvas') as HTMLCanvasElement;
+    this.uiRoot = document.getElementById('ui-root')!;
+
+    this.engine = new Engine(gameCanvas);
+    this.assetLoader = new AssetLoader();
+    this.assetLoader.setMaxAnisotropy(this.engine.renderer.capabilities.getMaxAnisotropy());
+    this.input = new InputManager(gameCanvas);
+    this.audio = new AudioManager();
+    this.storage = new StorageManager();
+    this.mp = new MultiplayerClient();
+
+    this.optics = new OpticsOverlay(opticsCanvas);
+    this.hud = new TacticalHUD(this.uiRoot);
+    this.hud.setVisible(false);
+
+    this.mapOverlay = new TacticalMapOverlay(this.uiRoot);
+    this.quickCamo = new QuickCamoOverlay(
+      this.uiRoot,
+      (nextLoadout) => {
+        this.storage.profile.camoLoadout = nextLoadout;
+        this.storage.save();
+        this.match?.player.setCamo(nextLoadout);
+      },
+      () => {
+        if (this.state === 'playing' && !this.paused) this.input.requestPointerLock();
+      }
+    );
+
+    this.pauseEl = document.createElement('div');
+    this.pauseEl.className = 'modal-backdrop';
+    this.pauseEl.style.display = 'none';
+    this.uiRoot.appendChild(this.pauseEl);
+
+    this.summaryEl = document.createElement('div');
+    this.summaryEl.className = 'modal-backdrop';
+    this.summaryEl.style.display = 'none';
+    this.uiRoot.appendChild(this.summaryEl);
+
+    // Click game canvas to lock pointer during active play
+    gameCanvas.addEventListener('click', () => {
+      this.audio.unlock();
+      if (this.state === 'playing' && !this.isOverlayOpen()) {
+        this.input.requestPointerLock();
+      }
+    });
+
+    this.boot();
+  }
+
+  private async boot(): Promise<void> {
+    await this.assetLoader.preloadAll();
+    this.applySettings();
+    this.buildMenuDiorama();
+
+    this.mainMenu = new MainMenu(this.uiRoot, this.storage, this.mp, {
+      onStartMatch: (cfg) => this.startMatch(cfg),
+      onOpenCustomize: () => this.openCustomize(),
+      onSettingsChanged: () => this.applySettings()
+    });
+
+    this.customize = new CustomizeScreen(this.uiRoot, this.assetLoader, this.storage, () => {
+      this.returnToMenu();
+    });
+    this.engine.scene.add(this.customize.sceneGroup);
+
+    this.lastTime = performance.now();
+    requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * Builds a lush live 3D Forest Ravine sniper diorama evoking the official Steam header!
+   */
+  private buildMenuDiorama(): void {
+    const forestCfg = getMapConfig('forest_ravine');
+    this.engine.applyAtmosphere(forestCfg, 'day', false);
+
+    const terrain = new TerrainSystem(forestCfg, this.assetLoader);
+    const foliage = new FoliageSystem(terrain, forestCfg, this.assetLoader, 0.9);
+    const builder = new MapBuilder(terrain, foliage, forestCfg, this.assetLoader, []);
+    this.dioramaFoliage = foliage;
+
+    // Hidden ghillie sniper nestled beside jagged boulders in tall dry grass!
+    const sniper = new GhillieCharacter(this.assetLoader, {
+      head: 'dry_grass',
+      body: 'dry_grass',
+      hands: 'dry_grass',
+      legs: 'forest_moss',
+      feet: 'forest_dirt'
+    });
+    const sy = terrain.getGroundHeight(10, -4);
+    sniper.root.position.set(10, sy, -4);
+    sniper.root.rotation.y = -0.6;
+    sniper.updateAnimation(0.1, 'prone', 0, 0, false, 0, true);
+
+    this.dioramaGroup.add(terrain.mesh, foliage.group, builder.group, sniper.root);
+    this.engine.scene.add(this.dioramaGroup);
+  }
+
+  private applySettings(): void {
+    const s = this.storage.profile.settings;
+    this.engine.applyGraphics(s.graphicsQuality, s.shadowsEnabled);
+    this.audio.setVolume(s.masterVolume);
+    document.body.classList.toggle('bullseye-cursor', s.bullseyeCursor);
+  }
+
+  private isOverlayOpen(): boolean {
+    return (
+      this.paused ||
+      this.mapOverlay.isVisible() ||
+      this.quickCamo.isVisible() ||
+      this.summaryEl.style.display === 'flex'
+    );
+  }
+
+  private openCustomize(): void {
+    this.audio.unlock();
+    this.state = 'customize';
+    this.mainMenu.setVisible(false);
+    this.dioramaGroup.visible = false;
+    this.engine.applyAtmosphere(getMapConfig('forest_ravine'), 'day', false);
+    this.customize.open();
+  }
+
+  private returnToMenu(): void {
+    if (this.match) {
+      this.match.dispose();
+      this.match = null;
+    }
+    this.paused = false;
+    this.pauseEl.style.display = 'none';
+    this.summaryEl.style.display = 'none';
+    this.mapOverlay.hide();
+    this.quickCamo.close();
+    this.customize.close();
+    this.hud.setVisible(false);
+    this.input.setGameplayActive(false);
+
+    // Clear optics canvas
+    const optCanvas = document.getElementById('optics-canvas') as HTMLCanvasElement;
+    optCanvas.getContext('2d')?.clearRect(0, 0, optCanvas.width, optCanvas.height);
+
+    this.state = 'menu';
+    this.dioramaGroup.visible = true;
+    this.engine.applyAtmosphere(getMapConfig('forest_ravine'), 'day', false);
+    this.mainMenu.setVisible(true);
+  }
+
+  private startMatch(cfg: MatchConfig): void {
+    this.audio.unlock();
+    if (this.match) {
+      this.match.dispose();
+      this.match = null;
+    }
+    this.dioramaGroup.visible = false;
+    this.mainMenu.setVisible(false);
+    this.customize.close();
+    this.summaryEl.style.display = 'none';
+    this.pauseEl.style.display = 'none';
+    this.paused = false;
+
+    this.match = new MatchManager(this.engine, this.assetLoader, this.audio, this.storage, cfg, {
+      onMatchEnd: (summary) => this.showMatchSummary(summary),
+      onTrinketToast: (name) => this.showToast(`TRINKET DISCOVERED: ${name} (+150 XP)`)
+    });
+
+    this.state = 'playing';
+    this.hud.setVisible(true);
+    this.input.setGameplayActive(true);
+    this.input.requestPointerLock();
+  }
+
+  private togglePause(): void {
+    this.paused = !this.paused;
+    this.pauseEl.style.display = this.paused ? 'flex' : 'none';
+    if (this.paused) {
+      document.exitPointerLock?.();
+      this.pauseEl.innerHTML = `
+        <div class="modal-box" style="width:380px;text-align:center;">
+          <div class="panel-title" style="justify-content:center;"><span>Paused</span></div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button class="menu-btn primary" id="pz-resume">Resume Hunt</button>
+            <button class="menu-btn" id="pz-camo">Change Camouflage</button>
+            <button class="menu-btn" id="pz-restart">Restart Match</button>
+            <button class="menu-btn" id="pz-menu">Return to Menu</button>
+          </div>
+        </div>
+      `;
+      this.pauseEl.querySelector('#pz-resume')?.addEventListener('click', () => this.togglePause());
+      this.pauseEl.querySelector('#pz-camo')?.addEventListener('click', () => {
+        this.togglePause();
+        if (this.match) {
+          this.quickCamo.open(
+            this.match.player.camoLoadout,
+            this.match.player.concealment.surface,
+            Math.round(this.match.player.concealment.total * 100)
+          );
+        }
+      });
+      this.pauseEl.querySelector('#pz-restart')?.addEventListener('click', () => {
+        if (this.match) this.startMatch(this.match.config);
+      });
+      this.pauseEl.querySelector('#pz-menu')?.addEventListener('click', () => this.returnToMenu());
+    } else {
+      this.input.requestPointerLock();
+    }
+  }
+
+  private showMatchSummary(summary: MatchSummary): void {
+    document.exitPointerLock?.();
+    this.summaryEl.style.display = 'flex';
+    this.summaryEl.innerHTML = `
+      <div class="modal-box" style="width:480px;text-align:center;">
+        <div class="badge" style="margin-bottom:8px;">${summary.mode.replace('_', ' ').toUpperCase()} · ${summary.mapName}</div>
+        <h2 style="margin:4px 0 6px;font-size:34px;letter-spacing:3px;color:${summary.victory ? '#6ec477' : '#d94e34'}">
+          ${summary.victory ? 'VICTORY' : 'ELIMINATED'}
+        </h2>
+        <p style="margin:0 0 18px;color:var(--muted);font-size:13px;">${summary.reason} · Rank #${summary.placement}/${summary.totalParticipants}</p>
+        <div class="grid-3" style="margin-bottom:16px;">
+          <div class="card"><h4>Kills</h4><p style="font-size:20px;color:var(--cream)">${summary.kills}</p></div>
+          <div class="card"><h4>Headshots</h4><p style="font-size:20px;color:var(--cream)">${summary.headshots}</p></div>
+          <div class="card"><h4>XP Earned</h4><p style="font-size:20px;color:var(--khaki)">+${summary.xpEarned}</p></div>
+        </div>
+        ${summary.newAchievements.length > 0 ? `<div style="margin-bottom:14px;color:var(--khaki);font-size:12px;">Unlocked: ${summary.newAchievements.join(', ')}</div>` : ''}
+        <div style="display:flex;gap:10px;justify-content:center;">
+          <button class="menu-btn primary" id="sum-rematch" style="width:auto;padding:12px 24px;">Play Again</button>
+          <button class="menu-btn" id="sum-menu" style="width:auto;padding:12px 24px;">Main Menu</button>
+        </div>
+      </div>
+    `;
+    this.summaryEl.querySelector('#sum-rematch')?.addEventListener('click', () => {
+      if (this.match) this.startMatch(this.match.config);
+    });
+    this.summaryEl.querySelector('#sum-menu')?.addEventListener('click', () => this.returnToMenu());
+  }
+
+  private showToast(text: string): void {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = text;
+    document.body.appendChild(el);
+    window.setTimeout(() => el.remove(), 3400);
+  }
+
+  private loop = (now: number): void => {
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+    this.elapsedSec += dt;
+
+    if (this.state === 'menu') {
+      // Smooth cinematic orbital camera around hidden dry-grass sniper
+      this.dioramaFoliage?.update(this.elapsedSec);
+      const a = 0.25 + Math.sin(this.elapsedSec * 0.12) * 0.45;
+      const dist = 12.5;
+      const tx = 10;
+      const tz = -4;
+      this.engine.camera.position.set(tx + Math.sin(a) * dist, 5.2, tz + Math.cos(a) * dist);
+      this.engine.camera.lookAt(tx, 1.4, tz);
+      this.engine.camera.fov = 52;
+      this.engine.camera.updateProjectionMatrix();
+      this.engine.render();
+    } else if (this.state === 'customize') {
+      this.customize.update(dt, this.engine.camera);
+      this.engine.render();
+    } else if (this.state === 'playing' && this.match) {
+      // Global in-match toggle keys
+      if (this.input.wasPressed('KeyH')) {
+        this.storage.profile.settings.showHud = !this.storage.profile.settings.showHud;
+        this.storage.save();
+      }
+      if (this.input.wasPressed('KeyM') && !this.paused && !this.quickCamo.isVisible()) {
+        this.mapOverlay.toggle(this.match);
+        if (this.mapOverlay.isVisible()) document.exitPointerLock?.();
+        else this.input.requestPointerLock();
+      }
+      if ((this.input.wasPressed('Tab') || this.input.wasPressed('KeyG')) && !this.paused && !this.mapOverlay.isVisible()) {
+        if (this.quickCamo.isVisible()) {
+          this.quickCamo.close();
+        } else {
+          document.exitPointerLock?.();
+          this.quickCamo.open(
+            this.match.player.camoLoadout,
+            this.match.player.concealment.surface,
+            Math.round(this.match.player.concealment.total * 100)
+          );
+        }
+      }
+      if (this.input.wasPressed('Escape')) {
+        if (this.quickCamo.isVisible()) this.quickCamo.close();
+        else if (this.mapOverlay.isVisible()) {
+          this.mapOverlay.hide();
+          this.input.requestPointerLock();
+        } else if (this.match.phase !== 'killcam' && this.summaryEl.style.display !== 'flex') {
+          this.togglePause();
+        }
+      }
+
+      this.match.update(dt, this.input, this.isOverlayOpen());
+      const snap = this.match.getHudSnapshot();
+      this.engine.render();
+      this.optics.render(snap, this.storage.profile.settings.reticleStyle);
+      this.hud.render(snap, this.storage.profile.settings.showHud);
+      if (this.mapOverlay.isVisible()) this.mapOverlay.draw(this.match);
+    }
+
+    this.input.endFrame();
+    requestAnimationFrame(this.loop);
+  };
+}
+
+new GhillieWarsApp();

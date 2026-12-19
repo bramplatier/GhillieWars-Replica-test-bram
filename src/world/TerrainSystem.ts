@@ -1,0 +1,572 @@
+import * as THREE from 'three';
+import type { MapConfig, MapId, SurfaceType, Vec3 } from '../types/game';
+import type { AssetLoader } from '../core/AssetLoader';
+
+export interface BoxCollider {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+  surface: SurfaceType;
+  walkableTop?: boolean;
+}
+
+export interface CylinderCollider {
+  x: number;
+  z: number;
+  radius: number;
+  minY: number;
+  maxY: number;
+  surface: SurfaceType;
+}
+
+export interface LadderVolume {
+  x: number;
+  z: number;
+  minY: number;
+  maxY: number;
+  normalX: number;
+  normalZ: number;
+  radius: number;
+}
+
+// Fast deterministic seeded hash / 2D value noise (pure JS, Vitest-safe)
+function hash2(ix: number, iz: number, seed: number): number {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function noise2(x: number, z: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sz = fz * fz * (3 - 2 * fz);
+  const n00 = hash2(ix, iz, seed);
+  const n10 = hash2(ix + 1, iz, seed);
+  const n01 = hash2(ix, iz + 1, seed);
+  const n11 = hash2(ix + 1, iz + 1, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sz;
+}
+
+function fbm(x: number, z: number, seed: number, octaves = 4): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let freq = 1;
+  for (let i = 0; i < octaves; i++) {
+    sum += noise2(x * freq, z * freq, seed + i * 131) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.02;
+  }
+  return sum / norm;
+}
+
+export function sampleRawTerrainHeight(mapId: MapId, x: number, z: number): number {
+  switch (mapId) {
+    case 'forest_ravine': {
+      const hills = (fbm(x * 0.0085, z * 0.0085, 11, 4) - 0.5) * 18;
+      const micro = (fbm(x * 0.032, z * 0.032, 37, 3) - 0.5) * 2.4;
+      // River channel slicing near x = -55 + sin(z*0.015)*22
+      const riverCenter = -55 + Math.sin(z * 0.014) * 24;
+      const riverDist = Math.abs(x - riverCenter);
+      const riverCarve = riverDist < 24 ? -Math.pow(1 - riverDist / 24, 1.8) * 6.8 : 0;
+      // Waterfall high cliff bluff on west side near z = 18
+      const cliffMask =
+        x < -66 && z > -28 && z < 66
+          ? Math.min(1, (-66 - x) / 18) * (1 - Math.abs(z - 18) / 48)
+          : 0;
+      const ridge = Math.max(0, Math.hypot(x, z) - 210) * 0.14;
+      return hills + micro + riverCarve + Math.max(0, cliffMask) * 14 + ridge;
+    }
+    case 'meadows': {
+      const rolling = (fbm(x * 0.006, z * 0.006, 22, 4) - 0.5) * 15;
+      const detail = (fbm(x * 0.025, z * 0.025, 63, 2) - 0.5) * 1.4;
+      const rim = Math.max(0, Math.hypot(x, z) - 220) * 0.12;
+      return rolling + detail + rim;
+    }
+    case 'snow_mountains': {
+      const macro = (fbm(x * 0.007, z * 0.007, 44, 5) - 0.42) * 34;
+      const ridges = Math.abs(fbm(x * 0.013, z * 0.013, 89, 3) - 0.5) * -14 + 7;
+      // Flatter foothills valley around center-south for warehouses
+      const valley = Math.max(0, 1 - Math.hypot(x + 28, z - 68) / 55);
+      return (macro + ridges) * (1 - valley * 0.72);
+    }
+    case 'factory_desert': {
+      // Mostly flat industrial yard surrounded by rolling desert sand dunes
+      const dist = Math.hypot(x, z);
+      const flatBlend = Math.min(1, Math.max(0, (dist - 105) / 85));
+      const dunes = (fbm(x * 0.01, z * 0.01, 55, 3) - 0.45) * 16;
+      const slight = (fbm(x * 0.03, z * 0.03, 99, 2) - 0.5) * 0.65;
+      return slight + dunes * flatBlend;
+    }
+    case 'coast_dunes': {
+      // Ocean slopes downward toward negative X
+      const coastLine = -95 + Math.sin(z * 0.016) * 28;
+      const inland = x - coastLine;
+      if (inland < 0) {
+        return Math.max(-6, inland * 0.12);
+      }
+      const duneWave = Math.sin(x * 0.045 + fbm(x * 0.012, z * 0.012, 77, 2) * 4.5) * 3.4;
+      const macro = (fbm(x * 0.007, z * 0.007, 71, 4) - 0.35) * 14;
+      const slope = Math.min(1, inland / 45);
+      return (Math.max(0, macro + 4) + duneWave) * slope;
+    }
+    case 'tutorial': {
+      const hills = (fbm(x * 0.009, z * 0.009, 108, 3) - 0.5) * 7.5;
+      const flatCenter = Math.max(0, 1 - Math.hypot(x, z) / 65);
+      return hills * (1 - flatCenter * 0.65);
+    }
+    case 'shooting_range': {
+      // Crisp flat firing lane extending from z = +25 down to z = -1650 with banked side berms
+      const laneBerm = Math.max(0, (Math.abs(x) - 55) / 80);
+      const sideHills = laneBerm * (14 + fbm(x * 0.012, z * 0.008, 303, 3) * 22);
+      const backstop = z < -1630 ? (-1630 - z) * 0.45 : 0;
+      const gentle = (fbm(x * 0.015, z * 0.015, 309, 2) - 0.5) * 0.25;
+      return gentle + sideHills + backstop;
+    }
+  }
+}
+
+export function sampleRawSurfaceType(
+  mapId: MapId,
+  x: number,
+  z: number,
+  height: number,
+  slope: number,
+  waterLevel: number
+): SurfaceType {
+  if (height <= waterLevel + 0.08 && mapId !== 'shooting_range') {
+    return 'water';
+  }
+  const patch = fbm(x * 0.025, z * 0.025, 421, 2);
+
+  switch (mapId) {
+    case 'forest_ravine':
+      if (slope > 0.42 || height > 9.5) return 'stone';
+      if (height < waterLevel + 1.1) return 'forest_moss';
+      if (patch > 0.58) return 'dry_grass';
+      if (patch > 0.34) return 'forest_moss';
+      return 'forest_dirt';
+    case 'meadows':
+      if (slope > 0.5) return 'stone';
+      if (patch > 0.72) return 'dry_grass';
+      return 'meadow_grass';
+    case 'snow_mountains':
+      if (slope > 0.55) return 'stone';
+      if (height < -1.5 && patch < 0.35) return 'stone';
+      return 'snow';
+    case 'factory_desert':
+      if (Math.hypot(x, z) < 92) return patch > 0.65 ? 'rust' : 'concrete';
+      return patch > 0.62 ? 'dry_grass' : 'sand';
+    case 'coast_dunes':
+      if (height < 2.2) return 'sand';
+      if (patch > 0.45) return 'dry_grass';
+      return 'meadow_grass';
+    case 'tutorial':
+      if (Math.hypot(x, z) < 30) return 'dry_grass';
+      return patch > 0.5 ? 'dry_grass' : 'forest_moss';
+    case 'shooting_range':
+      if (Math.abs(x) < 18 && z > -1620 && z < 40) return 'dry_grass';
+      if (Math.abs(x) > 85) return 'stone';
+      return 'meadow_grass';
+  }
+}
+
+export class TerrainSystem {
+  readonly map: MapConfig;
+  readonly mesh: THREE.Mesh;
+  readonly boxColliders: BoxCollider[] = [];
+  readonly cylinderColliders: CylinderCollider[] = [];
+  readonly ladders: LadderVolume[] = [];
+
+  constructor(map: MapConfig, assetLoader: AssetLoader) {
+    this.map = map;
+    this.mesh = this.buildTerrainMesh(assetLoader);
+  }
+
+  getGroundHeight(x: number, z: number): number {
+    return sampleRawTerrainHeight(this.map.id, x, z);
+  }
+
+  /**
+   * Returns highest walkable height (terrain OR walkable building rooftop top) at (x, z).
+   */
+  getHeight(x: number, z: number, currentFootY = 999): number {
+    let h = this.getGroundHeight(x, z);
+    for (const b of this.boxColliders) {
+      if (!b.walkableTop) continue;
+      if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) {
+        if (b.maxY <= currentFootY + 1.35 && b.maxY > h) {
+          h = b.maxY;
+        }
+      }
+    }
+    return h;
+  }
+
+  getNormal(x: number, z: number): Vec3 {
+    const e = 0.6;
+    const hL = this.getGroundHeight(x - e, z);
+    const hR = this.getGroundHeight(x + e, z);
+    const hD = this.getGroundHeight(x, z - e);
+    const hU = this.getGroundHeight(x, z + e);
+    const v = new THREE.Vector3(hL - hR, 2 * e, hD - hU).normalize();
+    return { x: v.x, y: v.y, z: v.z };
+  }
+
+  getWaterDepth(x: number, z: number): number {
+    if (this.map.waterLevel < -15) return 0;
+    const h = this.getGroundHeight(x, z);
+    return Math.max(0, this.map.waterLevel - h);
+  }
+
+  getSurfaceType(x: number, z: number, y?: number): SurfaceType {
+    // Check standing on a structure rooftop/box first
+    if (y !== undefined) {
+      for (const b of this.boxColliders) {
+        if (
+          b.walkableTop &&
+          x >= b.minX - 0.1 &&
+          x <= b.maxX + 0.1 &&
+          z >= b.minZ - 0.1 &&
+          z <= b.maxZ + 0.1 &&
+          Math.abs(y - b.maxY) < 0.65
+        ) {
+          return b.surface;
+        }
+      }
+    }
+    const h = this.getGroundHeight(x, z);
+    const n = this.getNormal(x, z);
+    const slope = 1 - n.y;
+    return sampleRawSurfaceType(this.map.id, x, z, h, slope, this.map.waterLevel);
+  }
+
+  /**
+   * Resolves horizontal player movement against solid box & cylinder colliders.
+   */
+  resolveHorizontalCollision(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    height: number
+  ): { x: number; z: number } {
+    let rx = x;
+    let rz = z;
+    const maxR = this.map.id === 'shooting_range' ? 880 : this.map.size * 0.48;
+    if (this.map.id === 'shooting_range') {
+      rx = Math.max(-140, Math.min(140, rx));
+      rz = Math.max(-1640, Math.min(45, rz));
+    } else {
+      const dist = Math.hypot(rx, rz);
+      if (dist > maxR) {
+        rx = (rx / dist) * maxR;
+        rz = (rz / dist) * maxR;
+      }
+    }
+
+    for (const c of this.cylinderColliders) {
+      if (y + height < c.minY || y > c.maxY - 0.2) continue;
+      const dx = rx - c.x;
+      const dz = rz - c.z;
+      const d = Math.hypot(dx, dz);
+      const minDist = c.radius + radius;
+      if (d < minDist) {
+        const nx = d > 1e-4 ? dx / d : 1;
+        const nz = d > 1e-4 ? dz / d : 0;
+        rx = c.x + nx * minDist;
+        rz = c.z + nz * minDist;
+      }
+    }
+
+    for (const b of this.boxColliders) {
+      if (y + height < b.minY + 0.05 || y > b.maxY - 0.25) continue;
+      const closestX = Math.max(b.minX, Math.min(rx, b.maxX));
+      const closestZ = Math.max(b.minZ, Math.min(rz, b.maxZ));
+      const dx = rx - closestX;
+      const dz = rz - closestZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < radius * radius) {
+        if (d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          rx = closestX + (dx / d) * radius;
+          rz = closestZ + (dz / d) * radius;
+        } else {
+          // Inside box horizontally — push to nearest edge
+          const penL = rx - b.minX;
+          const penR = b.maxX - rx;
+          const penT = rz - b.minZ;
+          const penB = b.maxZ - rz;
+          const m = Math.min(penL, penR, penT, penB);
+          if (m === penL) rx = b.minX - radius;
+          else if (m === penR) rx = b.maxX + radius;
+          else if (m === penT) rz = b.minZ - radius;
+          else rz = b.maxZ + radius;
+        }
+      }
+    }
+
+    return { x: rx, z: rz };
+  }
+
+  /**
+   * Ray/segment intersection against terrain + solid colliders for bullets & rangefinder.
+   */
+  raycastSegment(
+    a: Vec3,
+    b: Vec3,
+    samples = 6
+  ): { point: Vec3; surface: SurfaceType; t: number } | null {
+    // Check solid box colliders first (slab test)
+    let bestT = 2;
+    let bestSurface: SurfaceType = 'stone';
+
+    for (const box of this.boxColliders) {
+      const t = segmentAABB(a, b, box);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestSurface = box.surface;
+      }
+    }
+
+    for (const cyl of this.cylinderColliders) {
+      const t = segmentCylinder(a, b, cyl);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestSurface = cyl.surface;
+      }
+    }
+
+    // Check terrain height crossing
+    for (let i = 1; i <= samples; i++) {
+      const t = i / samples;
+      if (t >= bestT) break;
+      const px = a.x + (b.x - a.x) * t;
+      const py = a.y + (b.y - a.y) * t;
+      const pz = a.z + (b.z - a.z) * t;
+      const gh = this.getGroundHeight(px, pz);
+      if (py <= gh) {
+        // Refine crossing by binary search
+        let lo = (i - 1) / samples;
+        let hi = t;
+        for (let k = 0; k < 5; k++) {
+          const mid = (lo + hi) * 0.5;
+          const mx = a.x + (b.x - a.x) * mid;
+          const my = a.y + (b.y - a.y) * mid;
+          const mz = a.z + (b.z - a.z) * mid;
+          if (my <= this.getGroundHeight(mx, mz)) hi = mid;
+          else lo = mid;
+        }
+        bestT = hi;
+        const hx = a.x + (b.x - a.x) * hi;
+        const hz = a.z + (b.z - a.z) * hi;
+        bestSurface = this.getSurfaceType(hx, hz);
+        break;
+      }
+    }
+
+    if (bestT <= 1) {
+      return {
+        point: {
+          x: a.x + (b.x - a.x) * bestT,
+          y: a.y + (b.y - a.y) * bestT,
+          z: a.z + (b.z - a.z) * bestT
+        },
+        surface: bestSurface,
+        t: bestT
+      };
+    }
+    return null;
+  }
+
+  private buildTerrainMesh(assetLoader: AssetLoader): THREE.Mesh {
+    const isRange = this.map.id === 'shooting_range';
+    const width = isRange ? 360 : this.map.size;
+    const depth = isRange ? 1850 : this.map.size;
+    const segW = isRange ? 90 : 128;
+    const segD = isRange ? 160 : 128;
+
+    const geo = new THREE.PlaneGeometry(width, depth, segW, segD);
+    geo.rotateX(-Math.PI / 2);
+    if (isRange) {
+      geo.translate(0, 0, -820);
+    }
+
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    const col = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const y = this.getGroundHeight(x, z);
+      pos.setY(i, y);
+    }
+    geo.computeVertexNormals();
+    const norm = geo.attributes.normal as THREE.BufferAttribute;
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const y = pos.getY(i);
+      const slope = 1 - norm.getY(i);
+      const surface = sampleRawSurfaceType(this.map.id, x, z, y, slope, this.map.waterLevel);
+      col.set(surfaceTintHex(surface));
+      // Subtle ambient occlusion darkening in low valleys
+      const vary = 0.9 + noise2(x * 0.08, z * 0.08, 777) * 0.18;
+      col.multiplyScalar(vary);
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const texFile =
+      this.map.id === 'snow_mountains'
+        ? 'terrain_snow.png'
+        : this.map.id === 'factory_desert'
+          ? 'terrain_sand.png'
+          : this.map.id === 'meadows'
+            ? 'terrain_meadow.png'
+            : this.map.id === 'coast_dunes'
+              ? 'terrain_sand.png'
+              : 'terrain_forest.png';
+
+    const tex = assetLoader.cloneRepeated(texFile, isRange ? 18 : 34, isRange ? 92 : 34);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      vertexColors: true,
+      roughness: this.map.id === 'snow_mountains' ? 0.78 : 0.94,
+      metalness: 0.02
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    mesh.name = 'terrain_mesh';
+    return mesh;
+  }
+
+  /**
+   * Renders a crisp top-down tactical map canvas for the M-key 100m grid map.
+   */
+  renderTopDownCanvas(sizePx = 512): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = sizePx;
+    canvas.height = sizePx;
+    const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(sizePx, sizePx);
+    const worldSpan = this.map.id === 'shooting_range' ? 1800 : this.map.size;
+    const zOffset = this.map.id === 'shooting_range' ? -800 : 0;
+
+    for (let py = 0; py < sizePx; py++) {
+      const wz = zOffset + (py / sizePx - 0.5) * worldSpan;
+      for (let px = 0; px < sizePx; px++) {
+        const wx = (px / sizePx - 0.5) * worldSpan;
+        const h = this.getGroundHeight(wx, wz);
+        const n = this.getNormal(wx, wz);
+        const surface = sampleRawSurfaceType(this.map.id, wx, wz, h, 1 - n.y, this.map.waterLevel);
+        const c = new THREE.Color(surfaceTintHex(surface));
+        // Hillshade + contour lines every 4m
+        const shade = 0.72 + Math.max(-0.25, Math.min(0.45, n.x * 0.65 - n.z * 0.45));
+        const contour = Math.abs(((h % 4) + 4) % 4) < 0.16 ? 0.82 : 1.0;
+        const idx = (py * sizePx + px) * 4;
+        img.data[idx] = Math.round(Math.min(255, c.r * 255 * shade * contour));
+        img.data[idx + 1] = Math.round(Math.min(255, c.g * 255 * shade * contour));
+        img.data[idx + 2] = Math.round(Math.min(255, c.b * 255 * shade * contour));
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Draw box structures on map
+    ctx.fillStyle = 'rgba(215, 208, 190, 0.72)';
+    for (const b of this.boxColliders) {
+      if (!b.walkableTop) continue;
+      const sx = ((b.minX / worldSpan) + 0.5) * sizePx;
+      const sy = (((b.minZ - zOffset) / worldSpan) + 0.5) * sizePx;
+      const sw = ((b.maxX - b.minX) / worldSpan) * sizePx;
+      const sh = ((b.maxZ - b.minZ) / worldSpan) * sizePx;
+      ctx.fillRect(sx, sy, Math.max(2, sw), Math.max(2, sh));
+    }
+
+    return canvas;
+  }
+}
+
+function surfaceTintHex(surface: SurfaceType): string {
+  switch (surface) {
+    case 'meadow_grass':
+      return '#8da36a';
+    case 'dry_grass':
+      return '#b8ab7c';
+    case 'forest_moss':
+      return '#6d835b';
+    case 'forest_dirt':
+      return '#8c765a';
+    case 'stone':
+      return '#7e8385';
+    case 'snow':
+      return '#e6edf4';
+    case 'sand':
+      return '#cfbc94';
+    case 'concrete':
+      return '#9c9a92';
+    case 'rust':
+      return '#8d5b42';
+    case 'water':
+      return '#3c677d';
+  }
+}
+
+function segmentAABB(a: Vec3, b: Vec3, box: BoxCollider): number | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  let tmin = 0;
+  let tmax = 1;
+
+  for (const [orig, dir, lo, hi] of [
+    [a.x, dx, box.minX, box.maxX],
+    [a.y, dy, box.minY, box.maxY],
+    [a.z, dz, box.minZ, box.maxZ]
+  ] as [number, number, number, number][]) {
+    if (Math.abs(dir) < 1e-8) {
+      if (orig < lo || orig > hi) return null;
+    } else {
+      let t1 = (lo - orig) / dir;
+      let t2 = (hi - orig) / dir;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+  }
+  return tmin >= 0 && tmin <= 1 ? tmin : null;
+}
+
+function segmentCylinder(a: Vec3, b: Vec3, c: CylinderCollider): number | null {
+  const ox = a.x - c.x;
+  const oz = a.z - c.z;
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const aa = dx * dx + dz * dz;
+  if (aa < 1e-8) return null;
+  const bb = 2 * (ox * dx + oz * dz);
+  const cc = ox * ox + oz * oz - c.radius * c.radius;
+  const disc = bb * bb - 4 * aa * cc;
+  if (disc < 0) return null;
+  const t = (-bb - Math.sqrt(disc)) / (2 * aa);
+  if (t < 0 || t > 1) return null;
+  const hy = a.y + (b.y - a.y) * t;
+  return hy >= c.minY && hy <= c.maxY ? t : null;
+}

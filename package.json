@@ -1,0 +1,27 @@
+{
+  "name": "ghillie-wars-replica",
+  "version": "1.0.0",
+  "description": "Playable 3D tactical sniper hunt replica inspired by Ghillie Wars (Steam App 5211690)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate-assets": "node scripts/generate-assets.mjs",
+    "dev": "vite --port 5173",
+    "server": "node server/multiplayerServer.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "^0.172.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.172.0",
+    "@types/ws": "^8.5.14",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <g stroke="#181a18" stroke-width="1.4" fill="none">
+    <line x1="20" y1="200" x2="380" y2="200"/>
+    <line x1="200" y1="20" x2="200" y2="380"/>
+    <line x1="186" y1="224" x2="214" y2="224"/>
+    <line x1="182" y1="252" x2="218" y2="252"/>
+    <line x1="176" y1="286" x2="224" y2="286"/>
+    <line x1="170" y1="326" x2="230" y2="326"/>
+    <path d="M188 200 L200 188 L212 200" stroke="#c33f28" stroke-width="1.8"/>
+  </g>
+</svg>

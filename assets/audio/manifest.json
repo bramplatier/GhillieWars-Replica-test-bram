@@ -1,0 +1,32 @@
+{
+  "textures": [
+    "dry_grass_tuft.png",
+    "grass_tuft.png",
+    "pine_branch.png",
+    "rock_strips.png",
+    "snow_tuft.png",
+    "terrain_concrete.png",
+    "terrain_forest.png",
+    "terrain_meadow.png",
+    "terrain_rock.png",
+    "terrain_rust.png",
+    "terrain_sand.png",
+    "terrain_snow.png"
+  ],
+  "audio": [
+    "bolt_cycle.wav",
+    "bullet_whizz.wav",
+    "footstep_grass.wav",
+    "footstep_snow.wav",
+    "footstep_stone.wav",
+    "footstep_water.wav",
+    "headshot_confirm.wav",
+    "hit_confirm.wav",
+    "rifle_shot.wav",
+    "rifle_suppressed.wav",
+    "scope_click.wav",
+    "trinket_find.wav",
+    "uav_ping.wav"
+  ],
+  "generatedAt": "2026-12-19T10:30:29.529Z"
+}
