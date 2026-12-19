@@ -176,11 +176,12 @@ export class MapBuilder {
       textureHeight: 512,
       waterNormals,
       sunDirection: this.sunDirection.clone().normalize(),
-      sunColor: 0xfff3d6,
-      waterColor: this.map.id === 'coast_dunes' ? 0x1e5c78 : 0x1f4048,
-      distortionScale: this.map.id === 'coast_dunes' ? 2.4 : 1.35,
+      sunColor: 0xffe9be,
+      waterColor: this.map.id === 'coast_dunes' ? 0x0e4460 : 0x163840,
+      distortionScale: this.map.id === 'coast_dunes' ? 1.8 : 1.2,
       fog: true
     });
+    this.water.receiveShadow = false;
     this.water.rotation.x = -Math.PI / 2;
     this.water.position.y = this.map.waterLevel;
     this.group.add(this.water);

@@ -239,13 +239,13 @@ export class FoliageSystem {
       // Authentic biome color palette variation
       const v = rng();
       if (surface === 'snow') {
-        c.setRGB(0.72 + v * 0.18, 0.77 + v * 0.16, 0.82 + v * 0.14);
+        c.setRGB(0.66 + v * 0.16, 0.72 + v * 0.14, 0.78 + v * 0.12);
       } else if (surface === 'dry_grass' || surface === 'sand') {
-        c.setRGB(0.64 + v * 0.2, 0.58 + v * 0.16, 0.30 + v * 0.12);
+        c.setRGB(0.50 + v * 0.16, 0.44 + v * 0.14, 0.22 + v * 0.08);
       } else if (surface === 'forest_moss' || surface === 'forest_dirt') {
-        c.setRGB(0.30 + v * 0.18, 0.44 + v * 0.18, 0.18 + v * 0.1);
+        c.setRGB(0.24 + v * 0.14, 0.36 + v * 0.14, 0.14 + v * 0.08);
       } else {
-        c.setRGB(0.38 + v * 0.18, 0.54 + v * 0.18, 0.20 + v * 0.1);
+        c.setRGB(0.30 + v * 0.15, 0.45 + v * 0.15, 0.16 + v * 0.08);
       }
       colors.push(c.clone());
       this.recordDensity(px, pz, 0.52);

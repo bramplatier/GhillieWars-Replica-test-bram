@@ -194,8 +194,8 @@ export class Engine {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.00035;
-    this.sunLight.shadow.normalBias = 0.032;
+    this.sunLight.shadow.bias = -0.0012;
+    this.sunLight.shadow.normalBias = 0.085;
     this.scene.add(this.sunLight);
     this.scene.add(this.shadowTarget);
     this.sunLight.target = this.shadowTarget;
@@ -337,12 +337,12 @@ export class Engine {
     let hemiIntensity = 1.12;
     let ambIntensity = 0.42;
     let fillIntensity = 0.58;
-    let exposure = 0.86;
-    let turbidity = 3.2;
-    let rayleigh = 1.65;
-    let mieCoeff = 0.0045;
-    let mieDir = 0.78;
-    let elevDeg = 34;
+    let exposure = 0.72;
+    let turbidity = 2.6;
+    let rayleigh = 2.1;
+    let mieCoeff = 0.0038;
+    let mieDir = 0.76;
+    let elevDeg = 38;
     let azimDeg = 132;
     let cloudDensity = 0.48;
     let cloudColor = new THREE.Color('#f7f6f0');
@@ -450,7 +450,7 @@ export class Engine {
       this.envRenderTarget?.dispose();
       this.envRenderTarget = this.pmremGenerator.fromScene(envScene, 0.04);
       this.scene.environment = this.envRenderTarget.texture;
-      this.scene.environmentIntensity = timeOfDay === 'overcast' ? 0.65 : 0.78;
+      this.scene.environmentIntensity = timeOfDay === 'overcast' ? 0.48 : 0.56;
       (skyClone.material as THREE.Material).dispose();
     } else {
       this.scene.environment = null;

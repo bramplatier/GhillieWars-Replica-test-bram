@@ -139,8 +139,8 @@ export class GhillieCharacter {
     this.zoneBaseMeshes.hands.push(lUp, lFore, rUp, rFore);
     this.torso.add(this.leftArm, this.rightArm);
 
-    // Rifle mount
-    this.rifleMount.position.set(0.18, 0.41, -0.18);
+    // Rifle mount positioned slightly clear so barrel & coated glass lens read crisply
+    this.rifleMount.position.set(0.22, 0.42, -0.28);
     this.rifleMount.add(this.rifle.group);
     this.torso.add(this.rifleMount);
 
@@ -149,7 +149,7 @@ export class GhillieCharacter {
     const shinGeo = new THREE.CapsuleGeometry(0.072, 0.28, 5, 10);
     const bootGeo = new THREE.CapsuleGeometry(0.065, 0.14, 4, 8);
     bootGeo.rotateX(Math.PI / 2);
-    const soleMat = new THREE.MeshStandardMaterial({ color: '#1b1d1b', roughness: 0.96 });
+    const soleMat = new THREE.MeshStandardMaterial({ color: '#383630', roughness: 0.92 });
 
     const lThigh = new THREE.Mesh(thighGeo, baseMat());
     lThigh.position.y = -0.2;
@@ -263,14 +263,30 @@ export class GhillieCharacter {
       new THREE.Color(preset.primaryColor).lerp(new THREE.Color(preset.accentColor), 0.5)
     ];
 
+    // True color-matched ghillie foliage cards (eliminates pale grey-white outer strips!)
+    const cardTint =
+      preset.id === 'forest_dirt'
+        ? new THREE.Color('#6b4f34')
+        : preset.id === 'rust'
+          ? new THREE.Color('#7a442a')
+          : preset.id === 'stone'
+            ? new THREE.Color('#5a5f61')
+            : preset.id === 'concrete'
+              ? new THREE.Color('#807d74')
+              : preset.id === 'sand'
+                ? new THREE.Color('#c2ac82')
+                : preset.style === 'ghillie'
+                  ? new THREE.Color(preset.primaryColor).lerp(new THREE.Color('#dcd8ca'), 0.35)
+                  : new THREE.Color(preset.primaryColor);
+
     const alphaMat = new THREE.MeshStandardMaterial({
       map: tuftTex,
-      color: new THREE.Color(preset.style === 'ghillie' ? '#eeeae0' : preset.accentColor),
+      color: cardTint,
       alphaTest: 0.28,
       side: THREE.DoubleSide,
-      roughness: 0.9,
+      roughness: 0.92,
       emissive: new THREE.Color(preset.primaryColor),
-      emissiveIntensity: 0.12
+      emissiveIntensity: 0.04
     });
 
     const strandMat = new THREE.MeshStandardMaterial({
@@ -412,7 +428,7 @@ export class GhillieCharacter {
       this.leftForearm.rotation.x = -0.35;
       this.rightForearm.rotation.x = -0.35;
     } else {
-      this.rifleMount.position.set(0.18, 0.41, -0.18);
+      this.rifleMount.position.set(0.22, 0.42, -0.28);
       this.rifleMount.rotation.set(proneT * (Math.PI * 0.45) + pitchRad * 0.45, 0, 0);
       // Articulated elbow bend + low prone crawl!
       const boltArmLift = boltProgress > 0 && boltProgress < 1 ? Math.sin(boltProgress * Math.PI) * 0.45 : 0;
