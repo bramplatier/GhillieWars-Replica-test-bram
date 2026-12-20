@@ -33,6 +33,10 @@ namespace GhillieWars
         public Vector3 Velocity { get; private set; }
         public ConcealmentBreakdown Concealment { get; private set; }
         public bool RecentlyFired => Time.time - _lastShotTime < 3.2f;
+        public float DamageFlashAlpha { get; private set; }
+        public float SuppressionFlinch { get; private set; }
+        public bool KillcamActive => _killcamTimer > 0f;
+        public string KillcamLabel { get; private set; } = "";
 
         public System.Action<Vector3, Vector3, string, bool> OnLocalFired; // (origin, aimDir, rifleId, suppressed)
         public System.Action<string, Vector3> OnLocalToolUsed; // ("smoke"/"decoy", pos)
@@ -49,10 +53,15 @@ namespace GhillieWars
         private Vector3 _vaultStart, _vaultEnd;
         private float _eyeHeight = 1.15f;
         private float _swayPhase;
+        private float _walkBobPhase;
+        private float _barrelFoldBlend;
+        private float _cameraTrauma;
         private float _recoilPitchVel;
         private bool _wasHoldingBreath;
         private bool _wasBipod;
         private float _concealEvalTimer;
+        private float _killcamTimer;
+        private Vector3 _killcamTargetPos;
 
         public void Initialize(Camera cam, LoadoutSlot slot, Vector3 spawnPos, float facingYawDeg)
         {
@@ -114,15 +123,34 @@ namespace GhillieWars
             EcologicalFoliageSystem.Instance?.UpdateSniperState(0, transform.position, Vector3.zero, CurrentStance, true);
         }
 
-        public void TakeDamage(float dmg)
+        public void TakeDamage(float dmg, Vector3? killerPos = null, string killerInfo = null)
         {
             if (!IsAlive) return;
             Health = Mathf.Max(0f, Health - dmg);
+            DamageFlashAlpha = Mathf.Min(1f, DamageFlashAlpha + 0.72f);
+            _cameraTrauma = Mathf.Min(1f, _cameraTrauma + 0.55f);
             if (Health <= 0f)
             {
                 IsAlive = false;
                 IsScoped = false;
                 IsBinoculars = false;
+                if (killerPos.HasValue)
+                {
+                    _killcamTargetPos = killerPos.Value;
+                    _killcamTimer = 4.5f;
+                    KillcamLabel = killerInfo ?? "ELIMINATED BY HOSTILE SNIPER";
+                }
+            }
+        }
+
+        public void TriggerNearMissFlinch(Vector3 passPos)
+        {
+            if (!IsAlive) return;
+            if (Vector3.Distance(transform.position + Vector3.up * _eyeHeight, passPos) < 9.5f)
+            {
+                SuppressionFlinch = Mathf.Min(1f, SuppressionFlinch + 0.65f);
+                _cameraTrauma = Mathf.Min(1f, _cameraTrauma + 0.35f);
+                SpatialAudioManager.Instance?.Play2D("bullet_whizz", 0.88f, 0.08f);
             }
         }
 
@@ -141,6 +169,18 @@ namespace GhillieWars
 
             if (!IsAlive)
             {
+                // Post-death Tactical Killcam (frames killer sniper position, skippable with Space)
+                if (_killcamTimer > 0f)
+                {
+                    _killcamTimer -= dt;
+                    if (Input.GetKeyDown(KeyCode.Space)) _killcamTimer = 0f;
+                    Vector3 dir = (_killcamTargetPos - transform.position).normalized;
+                    Vector3 camP = _killcamTargetPos - dir * 5.2f + Vector3.up * 2.2f;
+                    PlayerCam.fieldOfView = 52f;
+                    PlayerCam.transform.position = Vector3.Lerp(PlayerCam.transform.position, camP, Mathf.Min(1f, dt * 4f));
+                    PlayerCam.transform.LookAt(_killcamTargetPos + Vector3.up * 0.9f);
+                    return;
+                }
                 // Spectator free-orbit view
                 if (InputEnabled && Cursor.lockState == CursorLockMode.Locked)
                 {
@@ -153,6 +193,10 @@ namespace GhillieWars
                 PlayerCam.transform.LookAt(transform.position + Vector3.up * 1.2f);
                 return;
             }
+
+            DamageFlashAlpha = Mathf.Max(0f, DamageFlashAlpha - dt * 1.45f);
+            SuppressionFlinch = Mathf.Max(0f, SuppressionFlinch - dt * 1.85f);
+            _cameraTrauma = Mathf.Max(0f, _cameraTrauma - dt * 2.4f);
 
             if (InputEnabled)
             {
@@ -201,18 +245,29 @@ namespace GhillieWars
 
         private void HandleStanceAndActions(float dt)
         {
-            if (Input.GetKeyDown(KeyCode.F5)) IsThirdPerson = !IsThirdPerson;
-            if (Input.GetKeyDown(KeyCode.N)) HDRPWeatherController.Instance?.ToggleNvg();
+            var keys = GameConfig.Profile?.settings?.keys ?? new KeybindConfig();
+            if (Input.GetKeyDown(keys.thirdPerson)) IsThirdPerson = !IsThirdPerson;
+            if (Input.GetKeyDown(keys.nvg)) HDRPWeatherController.Instance?.ToggleNvg();
 
-            if (Input.GetKeyDown(KeyCode.C)) CurrentStance = CurrentStance == Stance.Crouch ? Stance.Stand : Stance.Crouch;
-            if (Input.GetKeyDown(KeyCode.X)) CurrentStance = CurrentStance == Stance.Kneel ? Stance.Stand : Stance.Kneel;
-            if (Input.GetKeyDown(KeyCode.Z)) CurrentStance = CurrentStance == Stance.Prone ? Stance.Crouch : Stance.Prone;
+            if (Input.GetKeyDown(keys.crouch)) CurrentStance = CurrentStance == Stance.Crouch ? Stance.Stand : Stance.Crouch;
+            if (Input.GetKeyDown(keys.kneel)) CurrentStance = CurrentStance == Stance.Kneel ? Stance.Stand : Stance.Kneel;
+            if (Input.GetKeyDown(keys.prone)) CurrentStance = CurrentStance == Stance.Prone ? Stance.Crouch : Stance.Prone;
 
-            // Prone tactical roll left/right (Q/E)
+            // Prone tactical roll left/right (rebindable Q/E) + dry dust puff!
             if (CurrentStance == Stance.Prone && _rollTimer <= 0f && Stamina > 18f)
             {
-                if (Input.GetKeyDown(KeyCode.Q)) { _rollTimer = 0.52f; _rollDir = -1f; Stamina -= 16f; SpatialAudioManager.Instance?.Play2D("vault_cloth", 0.55f); }
-                if (Input.GetKeyDown(KeyCode.E)) { _rollTimer = 0.52f; _rollDir = 1f; Stamina -= 16f; SpatialAudioManager.Instance?.Play2D("vault_cloth", 0.55f); }
+                if (Input.GetKeyDown(keys.rollLeft))
+                {
+                    _rollTimer = 0.52f; _rollDir = -1f; Stamina -= 16f;
+                    SpatialAudioManager.Instance?.Play2D("vault_cloth", 0.55f);
+                    EcologicalFoliageSystem.Instance?.SpawnDustPuff(transform.position, 0.85f, 8);
+                }
+                if (Input.GetKeyDown(keys.rollRight))
+                {
+                    _rollTimer = 0.52f; _rollDir = 1f; Stamina -= 16f;
+                    SpatialAudioManager.Instance?.Play2D("vault_cloth", 0.55f);
+                    EcologicalFoliageSystem.Instance?.SpawnDustPuff(transform.position, 0.85f, 8);
+                }
             }
 
             // Vault low obstacles (Space)
@@ -223,7 +278,7 @@ namespace GhillieWars
             }
 
             // Scope & Binoculars
-            if (Input.GetKeyDown(KeyCode.B))
+            if (Input.GetKeyDown(keys.binoculars))
             {
                 IsBinoculars = !IsBinoculars;
                 if (IsBinoculars) IsScoped = false;
@@ -416,6 +471,8 @@ namespace GhillieWars
                     string surf = world != null ? world.SampleSurface(transform.position.x, transform.position.z) : "dry_grass";
                     SpatialAudioManager.Instance?.PlayFootstep(surf, transform.position, CurrentStance, Mathf.Clamp01(spd / 5f));
                     EcologicalFoliageSystem.Instance?.StampFootprint(transform.position, YawDeg, surf, CurrentStance == Stance.Prone);
+                    if (spd > 4.2f && (surf == "sand" || surf == "rubble" || surf == "dry_grass"))
+                        EcologicalFoliageSystem.Instance?.SpawnDustPuff(transform.position, 0.7f, 6);
                 }
             }
 
@@ -479,8 +536,9 @@ namespace GhillieWars
                     RangefinderDist = 0f;
             }
 
-            // Reload [R]
-            if (Input.GetKeyDown(KeyCode.R) && _reloadTimer <= 0f && ReserveAmmo > 0 && AmmoInMag < CharacterRig.Rifle.Def.magSize)
+            // Reload (rebindable R)
+            var rKey = GameConfig.Profile?.settings?.keys?.reload ?? KeyCode.R;
+            if (Input.GetKeyDown(rKey) && _reloadTimer <= 0f && ReserveAmmo > 0 && AmmoInMag < CharacterRig.Rifle.Def.magSize)
             {
                 _reloadTimer = CharacterRig.Rifle.Def.reloadTime;
                 SpatialAudioManager.Instance?.Play2D("bolt_cycle", 0.6f);
@@ -505,7 +563,9 @@ namespace GhillieWars
                     }
 
                     BallisticsSystem.Instance?.FireShot("local", true, def, origin, dir, ZeroDistance, CharacterRig.Rifle.HasSuppressor, true);
+                    EcologicalFoliageSystem.Instance?.TriggerMuzzleBlast(origin, dir, CharacterRig.Rifle.HasSuppressor, CurrentStance == Stance.Prone);
                     CharacterRig.Rifle.TriggerFireVisuals();
+                    _cameraTrauma = Mathf.Min(1f, _cameraTrauma + (CharacterRig.Rifle.HasSuppressor ? 0.22f : 0.42f));
                     if (def.action == "bolt") Invoke(nameof(PlayBoltSound), 0.34f);
 
                     // Recoil kick (reduced by prone/bipod/bracing!)
@@ -565,7 +625,14 @@ namespace GhillieWars
             float swayPitch = (IsScoped || IsBinoculars) ? Mathf.Sin(_swayPhase * 1.1f) * swayBase : 0f;
             float swayYaw = (IsScoped || IsBinoculars) ? Mathf.Cos(_swayPhase * 0.72f) * swayBase * 0.85f : 0f;
 
-            Quaternion camRot = Quaternion.Euler(PitchDeg + swayPitch, YawDeg + FreelookYawOffset + swayYaw, 0f);
+            // Subtle camera recoil trauma & near-miss flinch + stride walk bob
+            float hSpeed = new Vector2(Velocity.x, Velocity.z).magnitude;
+            if (hSpeed > 0.2f) _walkBobPhase += dt * (4.2f + hSpeed * 1.35f);
+            float bobY = (!IsScoped && !IsThirdPerson) ? Mathf.Sin(_walkBobPhase * 2f) * Mathf.Clamp01(hSpeed / 5f) * 0.032f : 0f;
+            float traumaPitch = Mathf.Sin(Time.time * 42f) * _cameraTrauma * _cameraTrauma * 1.35f;
+            float traumaRoll = Mathf.Cos(Time.time * 36f) * (_cameraTrauma * _cameraTrauma * 1.1f + SuppressionFlinch * 1.8f);
+
+            Quaternion camRot = Quaternion.Euler(PitchDeg + swayPitch + traumaPitch, YawDeg + FreelookYawOffset + swayYaw, traumaRoll);
             if (IsThirdPerson && !IsScoped && !IsBinoculars)
             {
                 Vector3 anchor = transform.position + Vector3.up * (_eyeHeight + 0.35f);
@@ -577,13 +644,24 @@ namespace GhillieWars
             }
             else
             {
-                PlayerCam.transform.position = transform.position + Vector3.up * _eyeHeight;
+                PlayerCam.transform.position = transform.position + Vector3.up * (_eyeHeight + bobY);
                 PlayerCam.transform.rotation = camRot;
-                // Sleek ergonomic first-person hip viewmodel aligned neatly to lower-right of view!
+
+                // Tarkov / Ready-or-Not Barrel Obstruction Folding + Procedural Breath/Stride Sway!
                 if (CharacterRig != null && CharacterRig.Rifle != null && !IsScoped && !IsBinoculars)
                 {
-                    CharacterRig.Rifle.transform.position = PlayerCam.transform.TransformPoint(new Vector3(0.24f, -0.22f, 0.56f));
-                    CharacterRig.Rifle.transform.rotation = PlayerCam.transform.rotation * Quaternion.Euler(1.5f, -3.5f, 0f);
+                    bool obstructed = Physics.Raycast(PlayerCam.transform.position, PlayerCam.transform.forward, out RaycastHit wHit, 0.95f)
+                                      && wHit.collider.GetComponent<SniperHitbox>() == null;
+                    _barrelFoldBlend = Mathf.MoveTowards(_barrelFoldBlend, obstructed ? 1f : 0f, dt * 6.5f);
+
+                    float hipSwayX = Mathf.Cos(_swayPhase * 0.85f) * 0.008f + Mathf.Sin(_walkBobPhase) * Mathf.Clamp01(hSpeed / 4f) * 0.018f;
+                    float hipSwayY = Mathf.Sin(_swayPhase * 1.7f) * 0.006f + Mathf.Abs(Mathf.Cos(_walkBobPhase)) * Mathf.Clamp01(hSpeed / 4f) * -0.015f;
+                    Vector3 baseLocal = new Vector3(0.24f + hipSwayX, -0.22f + hipSwayY, 0.56f);
+                    Vector3 foldLocal = new Vector3(0.18f, -0.32f, 0.24f);
+                    CharacterRig.Rifle.transform.position = PlayerCam.transform.TransformPoint(Vector3.Lerp(baseLocal, foldLocal, _barrelFoldBlend));
+                    Quaternion baseRot = Quaternion.Euler(1.5f, -3.5f, 0f);
+                    Quaternion foldRot = Quaternion.Euler(-48f, -26f, 16f);
+                    CharacterRig.Rifle.transform.rotation = PlayerCam.transform.rotation * Quaternion.Slerp(baseRot, foldRot, _barrelFoldBlend);
                     CharacterRig.Rifle.transform.localScale = Vector3.one * 0.72f;
                 }
             }

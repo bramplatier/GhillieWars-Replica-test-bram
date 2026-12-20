@@ -196,13 +196,37 @@ namespace GhillieWars
         public void PlayRifleShot(Vector3 worldPos, bool suppressed, bool isUrbanOrRavine)
         {
             string main = suppressed ? "rifle_suppressed" : "rifle_shot";
-            float dist = suppressed ? 115f : 360f;
+            float maxDist = suppressed ? 115f : 380f;
             float vol = suppressed ? 0.65f : 0.96f;
-            Play3D(main, worldPos, vol, dist, 0.04f);
 
-            if (!suppressed && isUrbanOrRavine)
+            // Realistic speed-of-sound delay (~343 m/s) for distant shots (Arma Reforger / Tarkov style:
+            // supersonic crack arrives BEFORE the distant muzzle boom!)
+            float soundDelay = 0f;
+            Camera cam = Camera.main;
+            if (cam != null)
             {
-                StartCoroutine(DelayedEcho(worldPos, 0.24f, 0.42f));
+                float d = Vector3.Distance(cam.transform.position, worldPos);
+                if (d > 22f) soundDelay = Mathf.Min(1.6f, d / 343f);
+            }
+
+            if (soundDelay > 0.04f)
+                StartCoroutine(DelayedShotReport(main, worldPos, vol, maxDist, soundDelay, !suppressed && isUrbanOrRavine));
+            else
+            {
+                Play3D(main, worldPos, vol, maxDist, 0.04f);
+                if (!suppressed && isUrbanOrRavine)
+                    StartCoroutine(DelayedEcho(worldPos, 0.24f, 0.42f));
+            }
+        }
+
+        private IEnumerator DelayedShotReport(string clip, Vector3 pos, float vol, float maxDist, float delay, bool withEcho)
+        {
+            yield return new WaitForSeconds(delay);
+            Play3D(clip, pos, vol, maxDist, 0.04f);
+            if (withEcho)
+            {
+                yield return new WaitForSeconds(0.24f);
+                Play3D("rifle_echo_urban", pos, 0.40f, 340f, 0.06f);
             }
         }
 

@@ -22,6 +22,7 @@ namespace GhillieWars
         private string _chatInput = "";
         private bool _chatOpen;
         private string _selectedZone = "body";
+        private string _rebindingKey;
 
         public void Bind(GameBootstrap game)
         {
@@ -117,19 +118,19 @@ namespace GhillieWars
             GUI.DrawTexture(panel, _panelBgTex);
             DrawBorder(panel, new Color(0.45f, 0.56f, 0.34f, 0.65f));
 
-            GUILayout.BeginArea(new Rect(panel.x + 18f, panel.y + 16f, panel.width - 36f, panel.height - 32f));
+            GUILayout.BeginArea(new Rect(panel.x + 16f, panel.y + 12f, panel.width - 32f, panel.height - 24f));
             GUILayout.Label("GHILLIE WARS", _titleStyle);
-            GUILayout.Label("UNITY 6 HDRP EDITION  ·  5-PLAYER TACTICAL SNIPER SIMULATION", _smallStyle);
-            GUILayout.Space(10);
+            GUILayout.Label("UNITY 6 HDRP  ·  WINDOWS DX12 & LINUX OMARCHY VULKAN  ·  5P SNIPER", _smallStyle);
+            GUILayout.Space(6);
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("SOLO", _menuTab == 0 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 0;
-            if (GUILayout.Button("5P ONLINE", _menuTab == 1 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 1;
-            if (GUILayout.Button("STUDIO", _btnStyle, GUILayout.Height(30))) _game.OpenCustomizeStudio();
-            if (GUILayout.Button("SETTINGS", _menuTab == 3 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 3;
-            if (GUILayout.Button("STATS", _menuTab == 2 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 2;
+            if (GUILayout.Button("SOLO", _menuTab == 0 ? _btnActiveStyle : _btnStyle, GUILayout.Height(26))) _menuTab = 0;
+            if (GUILayout.Button("5P ONLINE", _menuTab == 1 ? _btnActiveStyle : _btnStyle, GUILayout.Height(26))) _menuTab = 1;
+            if (GUILayout.Button("STUDIO", _btnStyle, GUILayout.Height(26))) _game.OpenCustomizeStudio();
+            if (GUILayout.Button("SETTINGS", _menuTab == 3 ? _btnActiveStyle : _btnStyle, GUILayout.Height(26))) _menuTab = 3;
+            if (GUILayout.Button("STATS", _menuTab == 2 ? _btnActiveStyle : _btnStyle, GUILayout.Height(26))) _menuTab = 2;
             GUILayout.EndHorizontal();
-            GUILayout.Space(12);
+            GUILayout.Space(8);
 
             if (_menuTab == 0) DrawDeployTab();
             else if (_menuTab == 1) DrawOnlineLobbyTab();
@@ -154,7 +155,7 @@ namespace GhillieWars
 
         private void DrawDeployTab()
         {
-            GUILayout.Label("MAP SELECTION", _h2Style);
+            GUILayout.Label("MAP SELECTION (10 TACTICAL BIOMES)", _h2Style);
             int perRow = 2;
             for (int i = 0; i < GameConfig.Maps.Count; i += perRow)
             {
@@ -163,7 +164,7 @@ namespace GhillieWars
                 {
                     var m = GameConfig.Maps[i + j];
                     bool sel = _game.SelectedMapId == m.id;
-                    if (GUILayout.Button(m.name, sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(28)))
+                    if (GUILayout.Button(m.name, sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(23)))
                     {
                         _game.SelectedMapId = m.id;
                         _game.PreviewMenuBackdrop(m.id);
@@ -173,7 +174,7 @@ namespace GhillieWars
             }
             var curMap = GameConfig.GetMap(_game.SelectedMapId);
             GUILayout.Label(curMap.subtitle, _smallStyle);
-            GUILayout.Space(8);
+            GUILayout.Space(4);
 
             GUILayout.Label("GAME MODE", _h2Style);
             GameModeType[] modes = { GameModeType.BattleRoyale, GameModeType.TeamSnipers, GameModeType.HideSeek, GameModeType.Deathmatch, GameModeType.TargetHunt, GameModeType.ShootingRange };
@@ -184,7 +185,7 @@ namespace GhillieWars
                 for (int j = 0; j < 2 && i + j < modes.Length; j++)
                 {
                     bool sel = _game.SelectedMode == modes[i + j];
-                    if (GUILayout.Button(modeNames[i + j], sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(26)))
+                    if (GUILayout.Button(modeNames[i + j], sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(22)))
                     {
                         _game.SelectedMode = modes[i + j];
                         if (modes[i + j] == GameModeType.ShootingRange) _game.SelectedMapId = "shooting_range";
@@ -192,13 +193,13 @@ namespace GhillieWars
                 }
                 GUILayout.EndHorizontal();
             }
-            GUILayout.Space(8);
+            GUILayout.Space(4);
 
             GUILayout.Label("TIME OF DAY & WEATHER", _h2Style);
             GUILayout.BeginHorizontal();
             foreach (TimeOfDayType t in System.Enum.GetValues(typeof(TimeOfDayType)))
             {
-                if (GUILayout.Button(t.ToString(), _game.SelectedTime == t ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                if (GUILayout.Button(t.ToString(), _game.SelectedTime == t ? _btnActiveStyle : _btnStyle, GUILayout.Height(21)))
                 {
                     _game.SelectedTime = t;
                     _game.PreviewMenuBackdrop(_game.SelectedMapId);
@@ -208,7 +209,7 @@ namespace GhillieWars
             GUILayout.BeginHorizontal();
             foreach (WeatherType wt in System.Enum.GetValues(typeof(WeatherType)))
             {
-                if (GUILayout.Button(wt.ToString(), _game.SelectedWeather == wt ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                if (GUILayout.Button(wt.ToString(), _game.SelectedWeather == wt ? _btnActiveStyle : _btnStyle, GUILayout.Height(21)))
                 {
                     _game.SelectedWeather = wt;
                     _game.PreviewMenuBackdrop(_game.SelectedMapId);
@@ -216,8 +217,21 @@ namespace GhillieWars
             }
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(14);
-            if (GUILayout.Button("DEPLOY INTO MATCH (5 SNIPERS)", _btnActiveStyle, GUILayout.Height(40)))
+            GUILayout.Space(4);
+            GUILayout.Label("UTILITY AI DIFFICULTY", _h2Style);
+            GUILayout.BeginHorizontal();
+            foreach (AIDifficulty d in System.Enum.GetValues(typeof(AIDifficulty)))
+            {
+                if (GUILayout.Button(d.ToString().ToUpperInvariant(), GameConfig.Profile.settings.aiDifficulty == d ? _btnActiveStyle : _btnStyle, GUILayout.Height(22)))
+                {
+                    GameConfig.Profile.settings.aiDifficulty = d;
+                    GameConfig.SaveProfile();
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6);
+            if (GUILayout.Button("DEPLOY INTO MATCH (5 SNIPERS)", _btnActiveStyle, GUILayout.Height(34)))
             {
                 _game.StartSoloMatch();
             }
@@ -299,10 +313,11 @@ namespace GhillieWars
             float hsRate = p.totalKills > 0 ? (100f * p.totalHeadshots / p.totalKills) : 0f;
             float avgDist = p.totalKills > 0 ? (p.sumKillDistance / p.totalKills) : 0f;
             float winRate = p.matchesPlayed > 0 ? (100f * p.wins / p.matchesPlayed) : 0f;
+            float accRate = p.shotsFired > 0 ? (100f * p.shotsHit / p.shotsFired) : 0f;
 
             GUILayout.Label($"Level {p.level}  ({p.xp} XP)", _bodyStyle);
-            GUILayout.Label($"Eliminations: {p.totalKills}   |   Headshot Rate: {hsRate:F0}%   |   Longest Kill: {p.longestKill:F0}m", _bodyStyle);
-            GUILayout.Label($"Avg Kill Distance: {avgDist:F0}m   |   Win Rate: {winRate:F0}% ({p.wins}/{p.matchesPlayed})", _bodyStyle);
+            GUILayout.Label($"Eliminations: {p.totalKills}   |   Accuracy: {accRate:F0}% ({p.shotsHit}/{p.shotsFired})   |   Headshot: {hsRate:F0}%", _bodyStyle);
+            GUILayout.Label($"Longest Kill: {p.longestKill:F0}m   |   Avg Dist: {avgDist:F0}m   |   Win Rate: {winRate:F0}% ({p.wins}/{p.matchesPlayed})", _bodyStyle);
 
             GUILayout.Space(8);
             GUILayout.Label($"ACHIEVEMENTS ({p.unlockedAchievements.Count})", _h2Style);
@@ -351,19 +366,68 @@ namespace GhillieWars
             AudioListener.volume = s.masterVolume;
 
             GUILayout.Space(6);
-            if (GUILayout.Button($"3D Wall/Hill Audio Occlusion: {(s.audioOcclusion ? "ENABLED" : "DISABLED")}", s.audioOcclusion ? _btnActiveStyle : _btnStyle, GUILayout.Height(28)))
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button($"HDRP SSGI: {(s.enableSSGI ? "ON" : "OFF")}", s.enableSSGI ? _btnActiveStyle : _btnStyle, GUILayout.Height(26)))
+            {
+                s.enableSSGI = !s.enableSSGI;
+                HDRPWeatherController.Instance?.ApplyGraphicsQuality(s.qualityTier);
+                GameConfig.SaveProfile();
+            }
+            if (GUILayout.Button($"Dynamic Upscaling: {(s.dynamicUpscaling ? "ON" : "OFF")}", s.dynamicUpscaling ? _btnActiveStyle : _btnStyle, GUILayout.Height(26)))
+            {
+                s.dynamicUpscaling = !s.dynamicUpscaling;
+                HDRPWeatherController.Instance?.ApplyGraphicsQuality(s.qualityTier);
+                GameConfig.SaveProfile();
+            }
+            if (GUILayout.Button($"Audio Occlusion: {(s.audioOcclusion ? "ON" : "OFF")}", s.audioOcclusion ? _btnActiveStyle : _btnStyle, GUILayout.Height(26)))
             {
                 s.audioOcclusion = !s.audioOcclusion;
                 GameConfig.SaveProfile();
             }
+            GUILayout.EndHorizontal();
 
-            GUILayout.Space(10);
-            if (GUILayout.Button("SAVE & APPLY SETTINGS", _btnActiveStyle, GUILayout.Height(32)))
+            GUILayout.Space(8);
+            GUILayout.Label("KEYBINDINGS (CLICK TO REBIND)", _h2Style);
+            if (!string.IsNullOrEmpty(_rebindingKey) && Event.current.type == EventType.KeyDown && Event.current.keyCode != KeyCode.None)
+            {
+                var kc = Event.current.keyCode;
+                if (kc != KeyCode.Escape)
+                {
+                    if (_rebindingKey == "crouch") s.keys.crouch = kc;
+                    else if (_rebindingKey == "kneel") s.keys.kneel = kc;
+                    else if (_rebindingKey == "prone") s.keys.prone = kc;
+                    else if (_rebindingKey == "reload") s.keys.reload = kc;
+                    else if (_rebindingKey == "nvg") s.keys.nvg = kc;
+                    else if (_rebindingKey == "bino") s.keys.binoculars = kc;
+                    GameConfig.SaveProfile();
+                }
+                _rebindingKey = null;
+            }
+            GUILayout.BeginHorizontal();
+            KeyButton("Crouch", "crouch", s.keys.crouch);
+            KeyButton("Kneel", "kneel", s.keys.kneel);
+            KeyButton("Prone", "prone", s.keys.prone);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            KeyButton("Reload", "reload", s.keys.reload);
+            KeyButton("Binoculars", "bino", s.keys.binoculars);
+            KeyButton("NVG", "nvg", s.keys.nvg);
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(8);
+            if (GUILayout.Button("SAVE & APPLY SETTINGS", _btnActiveStyle, GUILayout.Height(30)))
             {
                 HDRPWeatherController.Instance?.ApplyGraphicsQuality(s.qualityTier);
                 AudioListener.volume = s.masterVolume;
                 GameConfig.SaveProfile();
             }
+        }
+
+        private void KeyButton(string label, string id, KeyCode cur)
+        {
+            string txt = _rebindingKey == id ? $"{label}: [PRESS KEY]" : $"{label}: [{cur}]";
+            if (GUILayout.Button(txt, _rebindingKey == id ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                _rebindingKey = id;
         }
 
         private void DrawCustomizeUI()
@@ -470,6 +534,20 @@ namespace GhillieWars
             var p = _game.LocalPlayer;
             if (p == null) return;
             float w = Screen.width, h = Screen.height;
+
+            if (p.DamageFlashAlpha > 0.01f)
+            {
+                GUI.color = new Color(0.85f, 0.08f, 0.06f, p.DamageFlashAlpha * 0.36f);
+                GUI.DrawTexture(new Rect(0, 0, w, h), _whiteTex);
+                GUI.color = Color.white;
+            }
+            if (p.KillcamActive)
+            {
+                Rect kcr = new Rect(w * 0.5f - 240f, h - 92f, 480f, 44f);
+                GUI.DrawTexture(kcr, _panelBgTex);
+                DrawBorder(kcr, new Color(0.9f, 0.25f, 0.2f, 0.9f));
+                GUI.Label(kcr, $"KILLCAM  ·  {p.KillcamLabel}  [SPACE SKIP]", _centerHudStyle);
+            }
 
             // 1. Optical Mil-Dot Scope or Binoculars overlay
             if (p.IsScoped) DrawScopeOverlay(w, h, p);

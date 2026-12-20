@@ -58,7 +58,61 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(filePath).pipe(res);
 });
 
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16384 });
+const MAX_ROOMS = 64;
+const MAX_CONN_PER_IP = 12;
+const ipConnCounts = new Map();
+
+function cleanText(raw, maxLen, fallback = '') {
+  const s = String(raw ?? fallback)
+    .replace(/[\x00-\x1F\x7F<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+  return s || fallback;
+}
+
+function finiteNum(val, fallback = 0, min = -2500, max = 2500) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function sanitizePlayerState(player, rawState) {
+  if (!rawState || typeof rawState !== 'object') return null;
+  const now = Date.now();
+  let x = finiteNum(rawState.x, player.state?.x || 0, -1200, 1200);
+  let y = finiteNum(rawState.y, player.state?.y || 0, -80, 400);
+  let z = finiteNum(rawState.z, player.state?.z || 0, -1200, 1200);
+
+  // Authoritative Anti-Speedhack / Teleport Guard (clamps impossible speed jumps > 16 m/s)
+  if (player.lastStateAt && player.state && player.alive) {
+    const dtSec = Math.max(0.02, Math.min(1.5, (now - player.lastStateAt) / 1000));
+    const maxStep = dtSec * 16.0 + 2.5;
+    const dx = x - player.state.x;
+    const dz = z - player.state.z;
+    const distXZ = Math.hypot(dx, dz);
+    if (distXZ > maxStep) {
+      const ratio = maxStep / distXZ;
+      x = player.state.x + dx * ratio;
+      z = player.state.z + dz * ratio;
+      player.speedClamps = (player.speedClamps || 0) + 1;
+    }
+  }
+  player.lastStateAt = now;
+
+  const validStances = ['stand', 'crouch', 'kneel', 'prone'];
+  const stance = validStances.includes(rawState.stance) ? rawState.stance : 'crouch';
+  return {
+    x, y, z,
+    yaw: finiteNum(rawState.yaw, 0, -100, 100),
+    pitch: finiteNum(rawState.pitch, 0, -3.2, 3.2),
+    stance,
+    speed: finiteNum(rawState.speed, 0, 0, 20),
+    alive: Boolean(rawState.alive),
+    isScoped: Boolean(rawState.isScoped),
+    camoLoadout: rawState.camoLoadout
+  };
+}
 
 server.on('upgrade', (request, socket, head) => {
   const reqPath = (request.url || '/').split('?')[0];
@@ -319,22 +373,49 @@ function generateSpawns(room) {
   return spawns;
 }
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, request) => {
+  const clientIp = String(request?.socket?.remoteAddress || 'unknown');
+  const curIpConns = ipConnCounts.get(clientIp) || 0;
+  if (curIpConns >= MAX_CONN_PER_IP) {
+    send(ws, { type: 'error', message: 'Too many connections from this IP.' });
+    ws.close(1008, 'IP limit');
+    return;
+  }
+  ipConnCounts.set(clientIp, curIpConns + 1);
+
   let clientId = `p_${clientSeq++}`;
   const sessionToken = makeToken();
   /** @type {string | null} */
   let currentRoomCode = null;
   let playerName = `Sniper-${clientSeq - 1}`;
 
+  // Per-socket token bucket rate limiter (55 msgs/s sustained, 95 burst)
+  let rlTokens = 95;
+  let rlLastRefill = Date.now();
+  let rlWarnedAt = 0;
+
   send(ws, { type: 'welcome', id: clientId, sessionToken });
 
   ws.on('message', (raw) => {
+    const now = Date.now();
+    rlTokens = Math.min(95, rlTokens + ((now - rlLastRefill) / 1000) * 55);
+    rlLastRefill = now;
+    if (rlTokens < 1) {
+      if (now - rlWarnedAt > 2000) {
+        rlWarnedAt = now;
+        send(ws, { type: 'error', message: 'Rate limit exceeded.' });
+      }
+      return;
+    }
+    rlTokens -= 1;
+
     let msg;
     try {
       msg = JSON.parse(String(raw));
     } catch {
       return;
     }
+    if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
 
     switch (msg.type) {
       case 'ping': {
@@ -384,14 +465,18 @@ wss.on('connection', (ws) => {
       }
 
       case 'create_room': {
+        if (rooms.size >= MAX_ROOMS) {
+          send(ws, { type: 'error', message: 'Server room capacity reached.' });
+          return;
+        }
         leaveCurrentRoom();
         const code = makeRoomCode();
-        playerName = String(msg.playerName || playerName).slice(0, 22);
+        playerName = cleanText(msg.playerName, 22, playerName);
         const maxPlayers = Math.min(8, Math.max(2, Number(msg.maxPlayers) || 5));
         const room = {
           code,
           hostId: clientId,
-          name: String(msg.name || `${playerName}'s 5P Hunt`).slice(0, 36),
+          name: cleanText(msg.name, 36, `${playerName}'s 5P Hunt`),
           mapId: String(msg.mapId || 'forest_ravine'),
           mode: String(msg.mode || 'battle_royale'),
           timeOfDay: String(msg.timeOfDay || 'day'),
@@ -564,12 +649,14 @@ wss.on('connection', (ws) => {
         if (!room) return;
         const p = room.players.get(clientId);
         if (!p) return;
-        p.state = msg.state;
-        pushPositionHistory(p, msg.state);
-        if (msg.state?.camoLoadout) p.camoLoadout = msg.state.camoLoadout;
+        const safeState = sanitizePlayerState(p, msg.state);
+        if (!safeState) return;
+        p.state = safeState;
+        pushPositionHistory(p, safeState);
+        if (safeState.camoLoadout) p.camoLoadout = safeState.camoLoadout;
         broadcast(
           room,
-          { type: 'player_state', id: clientId, name: p.name, state: msg.state },
+          { type: 'player_state', id: clientId, name: p.name, state: safeState },
           clientId
         );
         break;
@@ -674,7 +761,7 @@ wss.on('connection', (ws) => {
       case 'chat': {
         const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
         if (!room) return;
-        const text = String(msg.text || '').trim().slice(0, 140);
+        const text = cleanText(msg.text, 140, '');
         if (!text) return;
         broadcast(room, {
           type: 'chat',
@@ -741,8 +828,16 @@ wss.on('connection', (ws) => {
     currentRoomCode = null;
   }
 
-  ws.on('close', () => leaveCurrentRoom(false));
+  ws.on('close', () => {
+    const rem = (ipConnCounts.get(clientIp) || 1) - 1;
+    if (rem <= 0) ipConnCounts.delete(clientIp);
+    else ipConnCounts.set(clientIp, rem);
+    leaveCurrentRoom(false);
+  });
 });
+
+process.on('SIGINT', () => { wss.close(); server.close(); process.exit(0); });
+process.on('SIGTERM', () => { wss.close(); server.close(); process.exit(0); });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`\n================================================`);

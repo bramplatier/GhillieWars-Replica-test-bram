@@ -38,6 +38,9 @@ namespace GhillieWars
         private Vignette _vignette;
         private HDShadowSettings _shadows;
         private IndirectLightingController _indirect;
+        private GlobalIllumination _ssgi;
+        private DepthOfField _dof;
+        private ReflectionProbe _biomeProbe;
         private float _savedOutdoorEv = 12.6f;
 
         private void Awake()
@@ -150,6 +153,32 @@ namespace GhillieWars
             _shadows.cascadeShadowSplit0.Override(0.045f);
             _shadows.cascadeShadowSplit1.Override(0.16f);
             _shadows.cascadeShadowSplit2.Override(0.42f);
+
+            // HDRP 17 Screen-Space Global Illumination (SSGI — opt-in via Settings / Ultra so default High stays 120+ FPS!)
+            _ssgi = _profile.Add<GlobalIllumination>(true);
+            _ssgi.enable.Override(false);
+            _ssgi.tracing.Override(RayCastingMode.RayMarching);
+            _ssgi.rayMiss.Override(RayMarchingFallbackHierarchy.ReflectionProbesAndSky);
+            _ssgi.depthBufferThickness.Override(0.12f);
+            _ssgi.fullResolutionSS.Override(false);
+
+            // Subtle lens Depth of Field (strictly OFF in gameplay, enabled in Customize Studio only!)
+            _dof = _profile.Add<DepthOfField>(true);
+            _dof.focusMode.Override(DepthOfFieldMode.Off);
+            _dof.nearFocusStart.Override(0.1f);
+            _dof.nearFocusEnd.Override(1.2f);
+            _dof.farFocusStart.Override(5.2f);
+            _dof.farFocusEnd.Override(18f);
+
+            // Biome ReflectionProbe updated cleanly on each map load for authentic water & scope glass reflections
+            var probeGo = new GameObject("HDRP_BiomeReflectionProbe");
+            probeGo.transform.SetParent(transform);
+            probeGo.transform.position = new Vector3(0f, 18f, 0f);
+            _biomeProbe = probeGo.AddComponent<ReflectionProbe>();
+            _biomeProbe.mode = ReflectionProbeMode.Realtime;
+            _biomeProbe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            _biomeProbe.size = new Vector3(420f, 180f, 420f);
+            _biomeProbe.resolution = 256;
         }
 
         private void BuildPrecipitationSystems()
@@ -322,6 +351,14 @@ namespace GhillieWars
             rem.rateOverTime = weather == WeatherType.HeavyRain ? 1800f : (weather == WeatherType.Rain ? 820f : 0f);
             var sem = _snowPS.emission;
             sem.rateOverTime = (weather == WeatherType.Snow || map.hasSnowfall) ? 360f : 0f;
+
+            // Refresh biome reflection probe once atmosphere & terrain are ready
+            if (_biomeProbe != null)
+            {
+                float cy = TerrainWorldBuilder.Instance != null ? TerrainWorldBuilder.Instance.SampleHeight(0f, 0f) + 12f : 12f;
+                _biomeProbe.transform.position = new Vector3(0f, cy, 0f);
+                _biomeProbe.RenderProbe();
+            }
         }
 
         public void ToggleNvg()
@@ -343,13 +380,14 @@ namespace GhillieWars
 
         public void SetStudioExposure(bool studioMode)
         {
-            if (_exposure == null) return;
-            _exposure.fixedExposure.Override(studioMode ? 12.1f : _savedOutdoorEv);
+            if (_exposure != null) _exposure.fixedExposure.Override(studioMode ? 12.1f : _savedOutdoorEv);
+            if (_dof != null) _dof.focusMode.Override(studioMode ? DepthOfFieldMode.Manual : DepthOfFieldMode.Off);
         }
 
         public void ApplyGraphicsQuality(int tier)
         {
             tier = Mathf.Clamp(tier, 0, 3);
+            var cfg = GameConfig.Profile?.settings;
             if (_shadows != null)
             {
                 _shadows.maxShadowDistance.Override(tier == 0 ? 110f : (tier == 1 ? 185f : (tier == 2 ? 280f : 420f)));
@@ -362,6 +400,19 @@ namespace GhillieWars
             if (_ssr != null) _ssr.enabled.Override(tier >= 2);
             if (_clouds != null) _clouds.enable.Override(tier >= 1);
             if (_fog != null) _fog.enableVolumetricFog.Override(tier >= 1);
+            if (_ssgi != null)
+            {
+                bool wantGi = tier >= 2 && (cfg == null || cfg.enableSSGI);
+                _ssgi.enable.Override(wantGi);
+                _ssgi.fullResolutionSS.Override(tier == 3);
+            }
+            // Cross-platform HDRP Dynamic Resolution (STP/FSR2 compatible on Windows DX12 & Linux Vulkan!)
+            Camera cam = Camera.main;
+            if (cam != null)
+            {
+                var hdCam = cam.GetComponent<HDAdditionalCameraData>();
+                if (hdCam != null) hdCam.allowDynamicResolution = cfg != null && cfg.dynamicUpscaling;
+            }
         }
 
         private void ApplyNvgFilter()

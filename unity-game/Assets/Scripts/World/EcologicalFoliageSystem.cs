@@ -46,11 +46,20 @@ namespace GhillieWars
             public float age;
         }
 
+        private struct BirdFlockTrap
+        {
+            public Vector3 anchor;
+            public GameObject root;
+            public bool flushed;
+            public float flushTimer;
+        }
+
         private readonly List<GrassInstance> _grass = new List<GrassInstance>(26000);
         private readonly List<BushInstance> _bushes = new List<BushInstance>(1800);
         private readonly List<CanopyShadeVolume> _shades = new List<CanopyShadeVolume>(600);
         private readonly List<SmokeCloud> _smokeClouds = new List<SmokeCloud>();
         private readonly List<FootprintDecal> _footprints = new List<FootprintDecal>();
+        private readonly List<BirdFlockTrap> _birdFlocks = new List<BirdFlockTrap>();
         private readonly SniperInteractionState[] _snipers = new SniperInteractionState[5];
 
         private readonly Mesh[] _grassMeshes = new Mesh[6];
@@ -92,6 +101,8 @@ namespace GhillieWars
             _smokeClouds.Clear();
             foreach (var fp in _footprints) if (fp.go != null) Destroy(fp.go);
             _footprints.Clear();
+            foreach (var bf in _birdFlocks) if (bf.root != null) Destroy(bf.root);
+            _birdFlocks.Clear();
             if (_staticFoliageRoot != null) Destroy(_staticFoliageRoot);
             _staticFoliageRoot = null;
         }
@@ -361,6 +372,34 @@ namespace GhillieWars
                     typeIdx = typeIdx
                 });
             }
+
+            // 6. Hunt: Showdown-Style Systemic Sound Traps — Perched Bird Flocks in Clearings!
+            if (map.id != "snow_mountains" && map.id != "factory_desert" && map.id != "shooting_range")
+            {
+                var birdMat = GameConfig.CreateSolidColorMaterial(new Color(0.11f, 0.12f, 0.13f), 0.15f, 0f);
+                for (int f = 0; f < 5; f++)
+                {
+                    float a = (f / 5f) * Mathf.PI * 2f + 0.45f;
+                    float r = 34f + (float)rng.NextDouble() * 54f;
+                    float fx = Mathf.Cos(a) * r, fz = Mathf.Sin(a) * r;
+                    float fy = world.SampleHeight(fx, fz);
+                    if (fy < map.waterLevel + 0.25f) continue;
+
+                    var fRoot = new GameObject($"BirdFlockTrap_{f}");
+                    fRoot.transform.SetParent(_staticFoliageRoot.transform);
+                    fRoot.transform.position = new Vector3(fx, fy + 0.18f, fz);
+                    for (int b = 0; b < 5; b++)
+                    {
+                        var bird = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        Destroy(bird.GetComponent<Collider>());
+                        bird.transform.SetParent(fRoot.transform, false);
+                        bird.transform.localPosition = new Vector3((float)(rng.NextDouble() - 0.5) * 3.2f, 0.08f, (float)(rng.NextDouble() - 0.5) * 3.2f);
+                        bird.transform.localScale = new Vector3(0.42f, 0.09f, 0.24f);
+                        bird.GetComponent<MeshRenderer>().sharedMaterial = birdMat;
+                    }
+                    _birdFlocks.Add(new BirdFlockTrap { anchor = new Vector3(fx, fy, fz), root = fRoot, flushed = false, flushTimer = 0f });
+                }
+            }
         }
 
         private void AddBush(Vector3 pos, float yaw, float scale, int typeIdx)
@@ -441,6 +480,11 @@ namespace GhillieWars
 
         public void StampFootprint(Vector3 worldPos, float yawDeg, string surface, bool proneCrawl)
         {
+            if (surface == "water")
+            {
+                SpawnWaterRipple(worldPos);
+                return;
+            }
             if (surface != "snow" && surface != "mud" && surface != "sand") return;
             var fpGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
             Destroy(fpGo.GetComponent<Collider>());
@@ -461,6 +505,90 @@ namespace GhillieWars
             {
                 if (_footprints[0].go != null) Destroy(_footprints[0].go);
                 _footprints.RemoveAt(0);
+            }
+        }
+
+        // Expanding water ripple ring + splash droplets when wading through river/swamp/coast!
+        public void SpawnWaterRipple(Vector3 worldPos)
+        {
+            var go = new GameObject("WaterSplashBurst");
+            go.transform.position = worldPos + Vector3.up * 0.08f;
+            var ps = go.AddComponent<ParticleSystem>();
+            var m = ps.main;
+            m.duration = 0.25f; m.loop = false;
+            m.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.85f);
+            m.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 3.2f);
+            m.startSize = new ParticleSystem.MinMaxCurve(0.18f, 0.55f);
+            m.gravityModifier = 0.9f;
+            m.startColor = new Color(0.84f, 0.92f, 0.96f, 0.65f);
+            var em = ps.emission; em.rateOverTime = 0f; em.SetBursts(new[] { new ParticleSystem.Burst(0f, 12) });
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Hemisphere; sh.radius = 0.25f;
+            var ren = ps.GetComponent<ParticleSystemRenderer>();
+            var mat = GameConfig.CloneTemplateMaterial("HDRP_Unlit_Smoke");
+            mat.SetTexture("_UnlitColorMap", GameConfig.LoadTexture("smoke_puff"));
+            mat.SetColor("_UnlitColor", Color.white);
+            ren.material = mat;
+            Destroy(go, 1.4f);
+        }
+
+        // Dry dirt/sand dust puff on sprint/roll or prone unsuppressed muzzle blast!
+        public void SpawnDustPuff(Vector3 worldPos, float scale = 1.0f, int count = 10)
+        {
+            var go = new GameObject("TerrainDustPuff");
+            go.transform.position = worldPos + Vector3.up * 0.14f;
+            var ps = go.AddComponent<ParticleSystem>();
+            var m = ps.main;
+            m.duration = 0.2f; m.loop = false;
+            m.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.5f);
+            m.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 2.2f * scale);
+            m.startSize = new ParticleSystem.MinMaxCurve(0.55f * scale, 1.35f * scale);
+            m.startColor = new Color(0.66f, 0.60f, 0.48f, 0.36f);
+            var em = ps.emission; em.rateOverTime = 0f; em.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)count) });
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Hemisphere; sh.radius = 0.35f * scale;
+            var ren = ps.GetComponent<ParticleSystemRenderer>();
+            var mat = GameConfig.CloneTemplateMaterial("HDRP_Unlit_Smoke");
+            mat.SetTexture("_UnlitColorMap", GameConfig.LoadTexture("smoke_puff"));
+            mat.SetColor("_UnlitColor", Color.white);
+            ren.material = mat;
+            Destroy(go, 2.0f);
+        }
+
+        // Arma Reforger doctrine: firing an unsuppressed rifle prone parts grass & kicks up telltale dust!
+        public void TriggerMuzzleBlast(Vector3 muzzlePos, Vector3 forward, bool suppressed, bool isProne)
+        {
+            float blastR = suppressed ? 1.4f : 3.6f;
+            Vector3 blastCenter = muzzlePos + forward * 1.1f;
+            for (int i = 0; i < _grass.Count; i++)
+            {
+                var g = _grass[i];
+                float dx = g.pos.x - blastCenter.x, dz = g.pos.z - blastCenter.z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 < blastR * blastR)
+                {
+                    float d = Mathf.Sqrt(d2) + 0.01f;
+                    g.bendDir = new Vector2(dx / d, dz / d);
+                    g.bendAmount = Mathf.Max(g.bendAmount, (1f - d / blastR) * (suppressed ? 0.55f : 1.0f));
+                    _grass[i] = g;
+                }
+            }
+            if (isProne && !suppressed) SpawnDustPuff(blastCenter, 1.35f, 14);
+        }
+
+        // Projectiles slicing through thickets shake branches & emit leaf/twig burst!
+        public void TriggerBulletBrushHit(Vector3 pos)
+        {
+            for (int i = 0; i < _bushes.Count; i++)
+            {
+                var b = _bushes[i];
+                float dx = pos.x - b.pos.x, dz = pos.z - b.pos.z;
+                if (dx * dx + dz * dz < (b.radius + 0.5f) * (b.radius + 0.5f))
+                {
+                    b.shake = 1.0f;
+                    _bushes[i] = b;
+                    SpatialAudioManager.Instance?.Play3D("bush_rustle", pos, 0.52f, 45f, 0.14f);
+                    SpawnDustPuff(pos, 0.65f, 6);
+                    break;
+                }
             }
         }
 
@@ -622,6 +750,39 @@ namespace GhillieWars
                     }
                     _footprints[i] = fp;
                 }
+            }
+
+            // Update Hunt: Showdown-style startled bird flocks!
+            for (int i = 0; i < _birdFlocks.Count; i++)
+            {
+                var bf = _birdFlocks[i];
+                if (bf.root == null) continue;
+                if (!bf.flushed)
+                {
+                    for (int s = 0; s < _snipers.Length; s++)
+                    {
+                        if (!_snipers[s].active) continue;
+                        float spd = _snipers[s].velocity.magnitude;
+                        float trigDist = spd > 3.2f ? 15f : (_snipers[s].stance == Stance.Stand ? 8f : 4.5f);
+                        if (Vector3.Distance(_snipers[s].position, bf.anchor) < trigDist)
+                        {
+                            bf.flushed = true;
+                            bf.flushTimer = 0f;
+                            SpatialAudioManager.Instance?.Play3D("birds_ambient", bf.anchor + Vector3.up * 3f, 0.95f, 130f, 0.15f);
+                            OnEnvironmentalEvent?.Invoke("birds_flushed", bf.anchor);
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    bf.flushTimer += dt;
+                    // Birds burst skyward & scatter noisily across the canopy
+                    bf.root.transform.position += new Vector3(3.2f, 6.8f, 2.4f) * dt;
+                    bf.root.transform.Rotate(0f, 38f * dt, 0f);
+                    if (bf.flushTimer > 7.5f) bf.root.SetActive(false);
+                }
+                _birdFlocks[i] = bf;
             }
 
             if (_cullCam == null) _cullCam = Camera.main;

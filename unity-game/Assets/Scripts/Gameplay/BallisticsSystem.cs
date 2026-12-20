@@ -31,6 +31,7 @@ namespace GhillieWars
         public System.Action<string, string, string, float, bool, Vector3> OnSniperHit; // (shooterId, victimId, part, dist, headshot, hitPos)
         public System.Action<float, Vector3> OnRangeTargetHit; // (distMeters, hitPos)
         public System.Action<Vector3> OnDistractionSound;
+        public System.Action<string, Vector3, Vector3> OnBulletNearMiss; // (shooterId, passPos, bulletVel)
 
         public bool BulletCamActive { get; private set; }
         public Vector3 BulletCamPos { get; private set; }
@@ -109,8 +110,14 @@ namespace GhillieWars
                 trailPts = new List<Vector3>(32) { muzzlePos }
             });
 
+            if (isLocal)
+            {
+                GameConfig.EnsureLoaded();
+                GameConfig.Profile.shotsFired++;
+            }
+
             string mapId = TerrainWorldBuilder.Instance?.CurrentMap?.id ?? "forest_ravine";
-            bool echo = mapId == "destroyed_city" || mapId == "forest_ravine" || mapId == "factory_desert";
+            bool echo = mapId == "destroyed_city" || mapId == "forest_ravine" || mapId == "factory_desert" || mapId == "rocky_mountains";
             SpatialAudioManager.Instance?.PlayRifleShot(muzzlePos, suppressed, echo);
         }
 
@@ -186,6 +193,7 @@ namespace GhillieWars
                             if (hb != null && hb.ownerId != b.shooterId)
                             {
                                 bool hs = hb.bodyPart == "head";
+                                if (b.isLocalShooter) GameConfig.Profile.shotsHit++;
                                 hb.OnHit?.Invoke(hb.ownerId, hb.bodyPart, dist, hit.point);
                                 OnSniperHit?.Invoke(b.shooterId, hb.ownerId, hb.bodyPart, dist, hs, hit.point);
                                 SpawnImpactEffect(hit.point, hit.normal, "flesh");
@@ -198,6 +206,7 @@ namespace GhillieWars
                             }
                             else if (hit.collider.name.StartsWith("RangeTarget_"))
                             {
+                                if (b.isLocalShooter) GameConfig.Profile.shotsHit++;
                                 SpawnImpactEffect(hit.point, hit.normal, "metal");
                                 SpatialAudioManager.Instance?.Play2D("headshot_confirm", 0.82f, 0.02f);
                                 OnRangeTargetHit?.Invoke(dist, hit.point);
@@ -208,11 +217,14 @@ namespace GhillieWars
                                     ? TerrainWorldBuilder.Instance.SampleSurface(hit.point.x, hit.point.z)
                                     : "stone";
                                 SpawnImpactEffect(hit.point, hit.normal, surf);
+                                OnBulletNearMiss?.Invoke(b.shooterId, hit.point, b.vel);
                             }
                             b.pos = hit.point;
                             done = true;
                             break;
                         }
+                        if (s == 0 && b.age > 0.04f && b.age < 1.2f)
+                            EcologicalFoliageSystem.Instance?.TriggerBulletBrushHit(nextPos);
                         b.pos = nextPos;
                         b.vel = nextVel;
                     }

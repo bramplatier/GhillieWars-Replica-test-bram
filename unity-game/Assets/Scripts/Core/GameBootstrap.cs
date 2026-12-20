@@ -115,6 +115,12 @@ namespace GhillieWars
                 foreach (var b in Bots) b?.AlertToSound(pos, 65f);
             };
 
+            BallisticsSystem.Instance.OnBulletNearMiss += (shooterId, passPos, vel) =>
+            {
+                if (shooterId != "local") LocalPlayer?.TriggerNearMissFlinch(passPos);
+                foreach (var b in Bots) if (b != null && b.BotId != shooterId) b.NotifyNearMiss(passPos);
+            };
+
             BallisticsSystem.Instance.OnRangeTargetHit += (dist, hitPos) =>
             {
                 ShowRibbon($"STEEL HIT · {dist:F0} METERS");

@@ -269,6 +269,7 @@ namespace GhillieWars
             }
             if (Profile.slots == null || Profile.slots.Count < 3) InitDefaultSlots(Profile);
             if (Profile.settings == null) Profile.settings = new GraphicsSettingsData();
+            if (Profile.settings.keys == null) Profile.settings.keys = new KeybindConfig();
         }
 
         public static void SaveProfile()

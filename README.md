@@ -36,6 +36,7 @@ A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam
 - **Linux / Omarchy Solo (Vulkan):** `chmod +x play-linux-omarchy.sh && ./play-linux-omarchy.sh`
 - **Linux / Omarchy 5P Online Host:** `chmod +x play-linux-omarchy-5p.sh && ./play-linux-omarchy-5p.sh`
 - **Research & Omarchy Docs:**
+  - [docs/SECTION22_AAA_DEEP_RESEARCH.md](docs/SECTION22_AAA_DEEP_RESEARCH.md) — Section 22 12-game AAA benchmark study, Utility AI, barrel folding, speed-of-sound audio, SSGI/FSR2 & security hardening
   - [docs/TECHNICAL_RESEARCH_AND_OVERHAUL_PLAN.md](docs/TECHNICAL_RESEARCH_AND_OVERHAUL_PLAN.md) — Full audit, 7-engine comparison matrix, rendering/physics/multiplayer research & asset plan
   - [docs/LINUX_OMARCHY_GUIDE.md](docs/LINUX_OMARCHY_GUIDE.md) — Arch/Omarchy Vulkan drivers, Hyprland `windowrulev2` rules & cross-play guide
 - **Rebuild Both Platforms in Unity 6 (`6000.4+` with Windows & Linux Build Support):**

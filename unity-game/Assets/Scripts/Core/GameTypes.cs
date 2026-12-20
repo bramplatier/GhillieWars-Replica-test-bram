@@ -9,6 +9,21 @@ namespace GhillieWars
     public enum TimeOfDayType { Morning, Day, Overcast, Dusk, Night }
     public enum GameModeType { BattleRoyale, TeamSnipers, HideSeek, Deathmatch, TargetHunt, ShootingRange }
     public enum AppScreen { MainMenu, Playing, Customize, Pause, MatchOver, Settings }
+    public enum AIDifficulty { Recruit, Marksman, Ghost }
+
+    [Serializable]
+    public class KeybindConfig
+    {
+        public KeyCode crouch = KeyCode.C;
+        public KeyCode kneel = KeyCode.X;
+        public KeyCode prone = KeyCode.Z;
+        public KeyCode reload = KeyCode.R;
+        public KeyCode binoculars = KeyCode.B;
+        public KeyCode nvg = KeyCode.N;
+        public KeyCode thirdPerson = KeyCode.F5;
+        public KeyCode rollLeft = KeyCode.Q;
+        public KeyCode rollRight = KeyCode.E;
+    }
 
     [Serializable]
     public class GraphicsSettingsData
@@ -19,6 +34,10 @@ namespace GhillieWars
         public float masterVolume = 0.85f;
         public float foliageDensity = 1.0f;
         public bool audioOcclusion = true;
+        public bool enableSSGI = false; // Opt-in in Settings/Ultra (keeps default High at 120+ FPS!)
+        public bool dynamicUpscaling = false; // Cross-platform HDRP Dynamic Resolution (STP / FSR2)
+        public AIDifficulty aiDifficulty = AIDifficulty.Marksman;
+        public KeybindConfig keys = new KeybindConfig();
     }
 
     [Serializable]
@@ -235,6 +254,8 @@ namespace GhillieWars
         public int totalKills = 0;
         public int totalHeadshots = 0;
         public int totalDeaths = 0;
+        public int shotsFired = 0;
+        public int shotsHit = 0;
         public int matchesPlayed = 0;
         public int wins = 0;
         public float longestKill = 0f;
