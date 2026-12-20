@@ -226,7 +226,7 @@ function serializeRoom(r) {
   };
 }
 
-const VOTE_MAP_POOL = ['forest_ravine', 'meadows', 'snow_mountains', 'factory_desert', 'coast_dunes', 'destroyed_city', 'swamp', 'rocky_mountains'];
+const VOTE_MAP_POOL = ['dense_forest', 'meadow_countryside', 'snow_mountain'];
 
 // Authoritative lag-compensated rewind helper (1.5s rolling history buffer per sniper)
 function pushPositionHistory(player, state) {
@@ -279,10 +279,7 @@ function verifyLagCompensatedHit(attacker, target, msg) {
 }
 
 function startMapVote(room, winnerId, winnerName) {
-  const shuffled = [...VOTE_MAP_POOL].sort(() => Math.random() - 0.5);
-  const candidates = shuffled.includes('destroyed_city')
-    ? shuffled.slice(0, 3)
-    : ['destroyed_city', shuffled[0], shuffled[1]];
+  const candidates = [...VOTE_MAP_POOL];
   const counts = {};
   candidates.forEach((m) => { counts[m] = 0; });
   room.voteState = {
@@ -361,7 +358,7 @@ function generateSpawns(room) {
   const spawns = {};
   const ids = Array.from(room.players.keys());
   const n = ids.length;
-  const radius = room.mapId === 'factory_desert' ? 68 : 78;
+  const radius = 84;
   const baseAngle = Math.random() * Math.PI * 2;
   ids.forEach((id, i) => {
     const a = baseAngle + (i / Math.max(1, n)) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
@@ -477,7 +474,7 @@ wss.on('connection', (ws, request) => {
           code,
           hostId: clientId,
           name: cleanText(msg.name, 36, `${playerName}'s 5P Hunt`),
-          mapId: String(msg.mapId || 'forest_ravine'),
+          mapId: VOTE_MAP_POOL.includes(String(msg.mapId)) ? String(msg.mapId) : 'dense_forest',
           mode: String(msg.mode || 'battle_royale'),
           timeOfDay: String(msg.timeOfDay || 'day'),
           weather: String(msg.weather || 'clear'),
@@ -547,7 +544,7 @@ wss.on('connection', (ws, request) => {
       case 'update_room_settings': {
         const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
         if (!room || room.hostId !== clientId) return;
-        if (typeof msg.mapId === 'string') room.mapId = msg.mapId;
+        if (typeof msg.mapId === 'string' && VOTE_MAP_POOL.includes(msg.mapId)) room.mapId = msg.mapId;
         if (typeof msg.mode === 'string') room.mode = msg.mode;
         if (typeof msg.timeOfDay === 'string') room.timeOfDay = msg.timeOfDay;
         if (typeof msg.weather === 'string') room.weather = msg.weather;
@@ -582,7 +579,7 @@ wss.on('connection', (ws, request) => {
           if (room.voteState) {
             room.mapId = getWinningVoteMap(room);
           }
-          if (typeof msg.mapId === 'string') room.mapId = msg.mapId;
+          if (typeof msg.mapId === 'string' && VOTE_MAP_POOL.includes(msg.mapId)) room.mapId = msg.mapId;
         } else {
           room.roundNumber = 1;
         }
@@ -713,7 +710,7 @@ wss.on('connection', (ws, request) => {
           });
 
           // Authoritative round-end detection for Battle Royale, Team Snipers & Hide & Seek!
-          if (!room.fillBots && room.players.size >= 2) {
+          if ((!room.fillBots || room.players.size >= room.maxPlayers) && room.players.size >= 2) {
             const alivePlayers = Array.from(room.players.values()).filter((p) => p.alive);
             if (room.mode === 'battle_royale' && alivePlayers.length === 1) {
               const winner = alivePlayers[0];

@@ -37,4 +37,6 @@ unity-game/.vs/
 # Intermediate ARM source files (packed into HDRP *_mask.png)
 unity-game/Assets/Resources/**/*_arm.jpg
 unity-game/Assets/Resources/**/*_arm.jpg.meta
+unity-game/Assets/Resources/PerformanceTestRun*.json
+unity-game/Assets/Resources/PerformanceTestRun*.json.meta
 

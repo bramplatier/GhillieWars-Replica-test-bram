@@ -177,8 +177,9 @@ namespace GhillieWars
             _biomeProbe = probeGo.AddComponent<ReflectionProbe>();
             _biomeProbe.mode = ReflectionProbeMode.Realtime;
             _biomeProbe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            _biomeProbe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
             _biomeProbe.size = new Vector3(420f, 180f, 420f);
-            _biomeProbe.resolution = 256;
+            _biomeProbe.resolution = 128;
         }
 
         private void BuildPrecipitationSystems()
@@ -281,8 +282,7 @@ namespace GhillieWars
                 AmbientLightFactor *= 0.84f;
             }
 
-            // Shooting range needs crisp far visibility
-            float mfp = map.id == "shooting_range" ? 1600f : 260f;
+            float mfp = 265f;
             Color fogAlbedo = GameConfig.ParseHex(map.fogColor, new Color(0.76f, 0.82f, 0.82f));
             VolumetricClouds.CloudPresets preset = tod == TimeOfDayType.Overcast
                 ? VolumetricClouds.CloudPresets.Overcast
@@ -293,7 +293,7 @@ namespace GhillieWars
             {
                 case WeatherType.Clear:
                     preset = tod == TimeOfDayType.Overcast ? VolumetricClouds.CloudPresets.Overcast : VolumetricClouds.CloudPresets.Sparse;
-                    mfp = map.id == "shooting_range" ? 1800f : (tod == TimeOfDayType.Morning ? 195f : 290f);
+                    mfp = tod == TimeOfDayType.Morning ? 195f : 295f;
                     break;
                 case WeatherType.Overcast:
                     preset = VolumetricClouds.CloudPresets.Overcast;

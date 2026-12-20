@@ -4,31 +4,33 @@ A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam
 
 > *"Equip the environment. Hold still. Take the shot."*
 
-## Native Unity 6 HDRP + Poly Haven Photogrammetry Showcase (`124 FPS` on RTX 3060 Ti · 0 Shader Errors)
+## Native Unity 6 HDRP Showcase — 3 Hand-Crafted Maps & Realistic Military Sniper Rifles (`78 FPS` Steady · RTX 3060 Ti · 0 Shader Errors)
 
-| Forest Ravine — Photogrammetry Forest Floor & Morning God Rays | Prone 5-Zone Woodland Ghillie (Slope-Aligned IK & Flattened Grass) |
+| Map 1: Dense Forest — Sculpted M24 SWS, 1P Gloved Hands & God Rays | Map 2: Meadow & Countryside — Hedgerows, Barn & Walnut VZ54 |
 | :---: | :---: |
-| ![Unity HDRP Forest Morning](assets/screenshots/unity/01_forest_ravine_morning.png) | ![Unity HDRP Prone Ghillie](assets/screenshots/unity/02_forest_prone_ghillie_conceal.png) |
+| ![Dense Forest & M24 SWS](assets/screenshots/unity/01_dense_forest_rifle.png) | ![Meadow Countryside & VZ54](assets/screenshots/unity/02_meadow_countryside_hedgerows.png) |
 
-| Destroyed City — Photogrammetry Barriers, Crates, Wrecks & Smoke | Snow Mountains — Photogrammetry Snow, Mil-Dot Scope & Rangefinder |
+| Map 3: Snow Forest & Mountain — Machined FFP Mil-Dot Scope & LRF | Prone Woodland Ghillie Concealment (River Valley & Flattened Grass) |
 | :---: | :---: |
-| ![Unity HDRP Destroyed City Smoke](assets/screenshots/unity/03_destroyed_city_smoke.png) | ![Unity HDRP Snow Scope](assets/screenshots/unity/04_snow_mountains_scope.png) |
+| ![Snow Mountain FFP Scope](assets/screenshots/unity/03_snow_mountain_scope.png) | ![Dense Forest Prone Ghillie](assets/screenshots/unity/04_dense_forest_prone_ghillie.png) |
 
-| New Map: Misty Swamp — Marsh Ferns, Reeds, Moss Rocks & Mist | Outdoor 3D Ghillie & Rifle Customize Studio (5 Zones × 13 Camos) |
+| Outdoor HDRP DoF-Bokeh Customize Studio (Sculpted Ripstop BDU & M24) | Clean 3-Map Tactical Main Menu & 5P Lobby |
 | :---: | :---: |
-| ![Unity HDRP Misty Swamp](assets/screenshots/unity/07_misty_swamp_photogrammetry.png) | ![Unity HDRP Customize Studio](assets/screenshots/unity/05_customize_studio_ghillie.png) |
+| ![Customize Studio](assets/screenshots/unity/05_customize_studio_ghillie.png) | ![3-Map Main Menu](assets/screenshots/unity/06_main_menu_3maps.png) |
 
-| Main Menu (10 Maps · Settings · 5P Online Lobby · Stats) |
-| :---: |
-| ![Unity HDRP Main Menu](assets/screenshots/unity/06_main_menu_lobby.png) |
-
-### Cross-Platform Realism Overhaul Highlights (`unity-game/`)
-- **Windows x64 (DX12 / Vulkan) + Linux Omarchy x86_64 (Native Vulkan):** Native binaries for both Windows (`unity-game/Builds/Windows/GhillieWars.exe`) and **Omarchy Linux / Arch + Hyprland** (`unity-game/Builds/Linux/GhillieWars.x86_64`), with dedicated launchers (`play-unity.bat`, `play-unity-5p.bat`, `play-linux-omarchy.sh`, `play-linux-omarchy-5p.sh`) and [docs/LINUX_OMARCHY_GUIDE.md](docs/LINUX_OMARCHY_GUIDE.md).
-- **Real CC0 Photogrammetry PBR Assets (*Powered by [Poly Haven](https://polyhaven.com)*):** 11 photoscanned seamless PBR ground/surface sets (`forest_floor`, `leafy_grass`, `mud_forest`, `mossy_rock`, `snow_02`, `coast_sand_01`, `concrete_floor_worn_001`, `rubble`, `bark_brown_01`, `wood_planks_dirt`, `rusty_metal_02`) auto-packed into Unity HDRP `MaskMap`s + 9 real CC0 photogrammetry 3D FBX models (`boulder_01`, `rock_moss_set_01`, `dead_tree_trunk`, `tree_stump_01`, `grass_medium_01`, `concrete_road_barrier`, `old_military_crate`, `Barrel_01`, `street_lamp_01`).
-- **Native HDRP 17 Rendering & Live Graphics Settings (`Low / Medium / High / Ultra`):** Physically Based Sky, Volumetric Clouds, Volumetric Fog god rays, GTAO, Contact Shadows, SSR, TAA, ACES Tonemapping — configurable live in the **SETTINGS** tab alongside FOV, mouse sensitivity, master volume, and 3D Audio Occlusion.
-- **Interactive Ecological Foliage & 10 Tactical Maps:** `Forest Ravine`, `Meadows`, `Snow Mountains`, `Factory Desert`, `Coast & Dunes`, `Destroyed City`, **`Misty Swamp`**, **`Rocky Mountains`**, `Training Clearing`, and `1-Mile Shooting Range`. Up to 5 snipers flatten/bend grass (~22s recovery), rustle/snap bushes, stamp snow/mud tracks, and hide behind true optical LOS-blocking thickets and `[4]` Smoke Canisters.
-- **Sculpted 5-Zone Ghillie Rig, Slope-Conforming Prone IK & 3D Audio Occlusion:** Articulated limbs, chest rig & draped hood/mantle, hillside normal-conforming prone alignment, raycast LowPass wall/hill audio occlusion + environmental reverb zones (`Forest`, `Alley`, `Mountains`, `Plain`), and realistic stepped ballistics + bullet cam.
-- **Authoritative Lag-Compensated 5-Player Server (`server/multiplayerServer.mjs`):** Cross-play between Windows, Omarchy Linux, and browser clients with RTT `ping`/`pong`, 1.5s rolling position history buffers, server-side rewind hit validation (`verifyLagCompensatedHit`), anti-spoof rejection, room codes, server browser, map voting, spectator mode & reconnect tokens.
+### Major Overhaul Highlights (`unity-game/` — Windows DX12 & Linux Omarchy Vulkan)
+- **Focused on 3 Hand-Crafted Master Maps (Zero Filler Maps):**
+  1. **`Dense Forest`**: Winding river ravine, waterfall cliff & mist cove, curving forest footpaths, wooden river footbridge, mossy photogrammetry boulders, fallen logs/stumps, dense brambles & ferns, log cabin & ranger watchtower.
+  2. **`Meadow & Countryside`**: Rolling wildflower pasture hills, **5 dense multi-row natural hedgerows (heggen)** with crawl-through ambush gaps & split-rail fences, weathered dry-stone farm walls, muddy farm track, hillside woodland copses & abandoned timber barn.
+  3. **`Snow Forest & Mountain`**: Towering alpine granite ridges, wind-carved snowdrifts, frosted evergreens, snow-capped boulders, 60s visible snow tracks, alpine lodge & high-altitude watchtower.
+- **Realistic Military Sniper Rifles (`WeaponMeshFactory.cs`, `SniperRifleRig.cs` — Zero Toy/Cube Guns):**
+  - Sculpted lofted chassis/wood stocks (**M24 SWS**, **M40A3**, oiled **CC0 Poly Haven Walnut VZ54**, **VSS Vintorez**), fluted free-floating heavy barrels, MIL-STD-1913 Picatinny rails, machined receivers, ribbed magazines, stepped elevation/windage/parallax turrets, Harris-style notched bipods, and worn parkerized gunmetal/polymer/leather PBR textures.
+  - **1P Gloved Sniper Hands** cradling the forend and cycling the 4-stage bolt handle (ejecting spinning **7.62×51mm brass casings** with ground `brass_clink` audio!) + animated magazine swaps (`mag_out` / `mag_in` / `bolt_open` / `bolt_close`) and unique acoustic reports per rifle (`rifle_shot`, `m40_shot`, `vz54_shot`, `rifle_suppressed`).
+  - **Machined FFP Christmas-Tree Scope Optics (`scope_optic_glass.png`)**: Smooth ADS eye-relief lift transition, dynamic eye-relief parallax shadow shift, etched windage/drop holdover tree, ruby center micro-dot, and integrated high-contrast Laser Rangefinder (`LRF`).
+- **Cohesive Realistic Character Rig (`GhillieCharacterRig.cs`):** Sculpted creased ripstop BDU cloth limbs/torso, draped sniper hood cowl, chest rig with magazine pouches, leather knee pads & combat boots underneath dense 5-zone ghillie layers.
+- **Windows x64 (DX12 / Vulkan) + Linux Omarchy x86_64 (Native Vulkan):** Native binaries (`unity-game/Builds/Windows/GhillieWars.exe` and `unity-game/Builds/Linux/GhillieWars.x86_64`) with dedicated launchers (`play-unity.bat`, `play-unity-5p.bat`, `play-linux-omarchy.sh`, `play-linux-omarchy-5p.sh`) and [docs/LINUX_OMARCHY_GUIDE.md](docs/LINUX_OMARCHY_GUIDE.md).
+- **Hardened Authoritative 5-Player Server (`server/multiplayerServer.mjs`):** Cross-play between Windows, Omarchy Linux, and browser clients with RTT lag-compensated hit validation, 3-map post-round voting (`dense_forest`, `meadow_countryside`, `snow_mountain`), anti-speedhack clamping, token-bucket rate limiting, payload caps, XSS sanitization, room codes, server browser, and reconnect tokens.
+- **Tactical Utility AI & Immersion:** 3 AI difficulty tiers (`Recruit / Marksman / Ghost`), Shoot-and-Scoot displacement, lateral sound-triangulated flanking, suppression dive, speed-of-sound distant shot delay, startled bird flocks, water splashes, prone muzzle-blast grass parting, Killcam, rebindable keys, and `Low / Medium / High / Ultra` + opt-in SSGI & Dynamic Upscaling in **SETTINGS**.
 
 ### Quick Start — Windows & Linux Omarchy
 - **Windows Solo:** Double-click **`play-unity.bat`**

@@ -11,7 +11,9 @@ namespace GhillieWars
         private Texture2D _panelBgTex;
         private Texture2D _cardBgTex;
         private Texture2D _accentTex;
+        private Texture2D _blackTex;
         private Texture2D _scopeVignette;
+        private Texture2D _scopeOpticGlass;
 
         private GUIStyle _titleStyle, _h2Style, _bodyStyle, _smallStyle, _btnStyle, _btnActiveStyle, _hudBoldStyle, _centerHudStyle;
         private bool _stylesBuilt;
@@ -31,7 +33,9 @@ namespace GhillieWars
             _panelBgTex = MakeSolid(new Color(0.055f, 0.068f, 0.058f, 0.90f));
             _cardBgTex = MakeSolid(new Color(0.10f, 0.125f, 0.105f, 0.92f));
             _accentTex = MakeSolid(new Color(0.42f, 0.56f, 0.26f, 0.96f));
+            _blackTex = MakeSolid(new Color(0.01f, 0.012f, 0.01f, 1f));
             _scopeVignette = GameConfig.LoadTexture("scope_vignette");
+            _scopeOpticGlass = GameConfig.LoadTexture("scope_optic_glass");
         }
 
         private static Texture2D MakeSolid(Color c)
@@ -155,45 +159,37 @@ namespace GhillieWars
 
         private void DrawDeployTab()
         {
-            GUILayout.Label("MAP SELECTION (10 TACTICAL BIOMES)", _h2Style);
-            int perRow = 2;
-            for (int i = 0; i < GameConfig.Maps.Count; i += perRow)
+            GUILayout.Label("MAP SELECTION  ·  3 HAND-CRAFTED TACTICAL MAPS", _h2Style);
+            foreach (var m in GameConfig.Maps)
             {
-                GUILayout.BeginHorizontal();
-                for (int j = 0; j < perRow && i + j < GameConfig.Maps.Count; j++)
+                bool sel = _game.SelectedMapId == m.id;
+                if (GUILayout.Button(sel ? $"▶  {m.name.ToUpperInvariant()}" : m.name, sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(30)))
                 {
-                    var m = GameConfig.Maps[i + j];
-                    bool sel = _game.SelectedMapId == m.id;
-                    if (GUILayout.Button(m.name, sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(23)))
-                    {
-                        _game.SelectedMapId = m.id;
-                        _game.PreviewMenuBackdrop(m.id);
-                    }
+                    _game.SelectedMapId = m.id;
+                    _game.PreviewMenuBackdrop(m.id);
                 }
-                GUILayout.EndHorizontal();
             }
             var curMap = GameConfig.GetMap(_game.SelectedMapId);
             GUILayout.Label(curMap.subtitle, _smallStyle);
-            GUILayout.Space(4);
+            GUILayout.Space(6);
 
-            GUILayout.Label("GAME MODE", _h2Style);
-            GameModeType[] modes = { GameModeType.BattleRoyale, GameModeType.TeamSnipers, GameModeType.HideSeek, GameModeType.Deathmatch, GameModeType.TargetHunt, GameModeType.ShootingRange };
-            string[] modeNames = { "Sniper Hunt (BR 1-Life)", "Team Snipers (2v3)", "Hide & Seek", "Deathmatch", "Target Hunt", "1-Mile Range" };
+            GUILayout.Label("GAME MODE (5-PLAYER TACTICAL)", _h2Style);
+            GameModeType[] modes = { GameModeType.BattleRoyale, GameModeType.TeamSnipers, GameModeType.HideSeek, GameModeType.Deathmatch, GameModeType.TargetHunt };
+            string[] modeNames = { "Sniper Hunt (BR 1-Life)", "Team Snipers (2v3)", "Hide & Seek", "Deathmatch", "Target Hunt" };
             for (int i = 0; i < modes.Length; i += 2)
             {
                 GUILayout.BeginHorizontal();
                 for (int j = 0; j < 2 && i + j < modes.Length; j++)
                 {
                     bool sel = _game.SelectedMode == modes[i + j];
-                    if (GUILayout.Button(modeNames[i + j], sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(22)))
+                    if (GUILayout.Button(modeNames[i + j], sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
                     {
                         _game.SelectedMode = modes[i + j];
-                        if (modes[i + j] == GameModeType.ShootingRange) _game.SelectedMapId = "shooting_range";
                     }
                 }
                 GUILayout.EndHorizontal();
             }
-            GUILayout.Space(4);
+            GUILayout.Space(6);
 
             GUILayout.Label("TIME OF DAY & WEATHER", _h2Style);
             GUILayout.BeginHorizontal();
@@ -549,10 +545,10 @@ namespace GhillieWars
                 GUI.Label(kcr, $"KILLCAM  ·  {p.KillcamLabel}  [SPACE SKIP]", _centerHudStyle);
             }
 
-            // 1. Optical Mil-Dot Scope or Binoculars overlay
-            if (p.IsScoped) DrawScopeOverlay(w, h, p);
+            // 1. Optical FFP Mil-Dot Scope or Binoculars overlay (waits for smooth ADS lift!)
+            if (p.ShowScopeOptic) DrawScopeOverlay(w, h, p);
             else if (p.IsBinoculars) DrawBinocularsOverlay(w, h, p);
-            else if (p.IsAlive && !p.IsThirdPerson)
+            else if (p.IsAlive && !p.IsThirdPerson && !p.IsScoped)
             {
                 // Minimal subtle hip center dot (no huge arcade crosshair)
                 GUI.color = new Color(1f, 1f, 1f, 0.35f);
@@ -637,36 +633,74 @@ namespace GhillieWars
 
         private void DrawScopeOverlay(float w, float h, PlayerSniperController p)
         {
-            // Dark optical housing outside circle + soft scope vignette
-            if (_scopeVignette != null) GUI.DrawTexture(new Rect(0, 0, w, h), _scopeVignette);
+            // Machined 1:1 circular riflescope glass housing + dynamic eye-relief parallax shift!
+            float side = Mathf.Min(w, h) * 1.04f;
+            Vector2 pOff = p.ScopeParallaxOffset * (side * 0.09f);
+            float sx = (w - side) * 0.5f + pOff.x;
+            float sy = (h - side) * 0.5f + pOff.y;
+
+            // Solid matte-black outer masks around square optic bezel so screen edges never bleed!
+            if (sx > 0f) GUI.DrawTexture(new Rect(0f, 0f, sx + 2f, h), _blackTex);
+            if (sx + side < w) GUI.DrawTexture(new Rect(sx + side - 2f, 0f, w - (sx + side) + 4f, h), _blackTex);
+            if (sy > 0f) GUI.DrawTexture(new Rect(0f, 0f, w, sy + 2f), _blackTex);
+            if (sy + side < h) GUI.DrawTexture(new Rect(0f, sy + side - 2f, w, h - (sy + side) + 4f), _blackTex);
+
+            Texture2D opticTex = _scopeOpticGlass != null ? _scopeOpticGlass : _scopeVignette;
+            if (opticTex != null) GUI.DrawTexture(new Rect(sx, sy, side, side), opticTex);
 
             float cx = w * 0.5f, cy = h * 0.5f;
-            float r = Mathf.Min(w, h) * 0.44f;
+            float r = side * 0.415f;
 
-            // Fine tactical Mil-Dot reticle
-            GUI.color = new Color(0.05f, 0.06f, 0.05f, 0.88f);
-            GUI.DrawTexture(new Rect(cx - r, cy - 0.75f, r * 2f, 1.5f), _whiteTex);
-            GUI.DrawTexture(new Rect(cx - 0.75f, cy - r, 1.5f, r * 2f), _whiteTex);
+            // First-Focal-Plane (FFP) Military Christmas-Tree Mil-Dot Etched Glass Reticle
+            GUI.color = new Color(0.04f, 0.05f, 0.04f, 0.90f);
+            // Outer heavy stadia posts (draw eye cleanly toward center!)
+            GUI.DrawTexture(new Rect(cx - r, cy - 1.6f, r * 0.42f, 3.2f), _whiteTex);
+            GUI.DrawTexture(new Rect(cx + r * 0.58f, cy - 1.6f, r * 0.42f, 3.2f), _whiteTex);
+            GUI.DrawTexture(new Rect(cx - 1.6f, cy + r * 0.58f, 3.2f, r * 0.42f), _whiteTex);
 
-            // Mil-dot holdover hash marks (windage + bullet drop stadia!)
-            float milPx = r * 0.14f;
-            for (int m = -4; m <= 4; m++)
+            // Ultra-fine etched center hairlines
+            GUI.DrawTexture(new Rect(cx - r * 0.58f, cy - 0.65f, r * 1.16f, 1.3f), _whiteTex);
+            GUI.DrawTexture(new Rect(cx - 0.65f, cy - r * 0.65f, 1.3f, r * 1.23f), _whiteTex);
+
+            // FFP Mil-Dot windage & drop calibration hash marks + progressive windage hold tree!
+            float milPx = r * 0.115f;
+            for (int m = -5; m <= 5; m++)
             {
                 if (m == 0) continue;
-                float tick = (m % 2 == 0) ? 7f : 4f;
-                GUI.DrawTexture(new Rect(cx + m * milPx - 1f, cy - tick, 2f, tick * 2f), _whiteTex);
-                GUI.DrawTexture(new Rect(cx - tick, cy + m * milPx - 1f, tick * 2f, 2f), _whiteTex);
+                float tick = (m % 2 == 0) ? 7.5f : 4.0f;
+                // Horizontal windage ticks
+                GUI.DrawTexture(new Rect(cx + m * milPx - 0.75f, cy - tick, 1.5f, tick * 2f), _whiteTex);
+                // Vertical drop ticks
+                GUI.DrawTexture(new Rect(cx - tick, cy + m * milPx - 0.75f, tick * 2f, 1.5f), _whiteTex);
             }
-            // Subtle illuminated center ruby micro-dot
-            GUI.color = new Color(0.95f, 0.18f, 0.14f, 0.92f);
-            GUI.DrawTexture(new Rect(cx - 2f, cy - 2f, 4f, 4f), _whiteTex);
+            // Christmas-tree crosswind holdover dots below horizontal stadia (for 300m–1000m drop + crosswind!)
+            for (int row = 1; row <= 4; row++)
+            {
+                float dy = cy + row * milPx;
+                for (int col = -row; col <= row; col++)
+                {
+                    if (col == 0) continue;
+                    GUI.DrawTexture(new Rect(cx + col * milPx - 1.5f, dy - 1.5f, 3f, 3f), _whiteTex);
+                }
+            }
+
+            // Crisp illuminated center ruby micro-dot (night/foliage contrast)
+            GUI.color = new Color(0.96f, 0.16f, 0.12f, 0.94f);
+            GUI.DrawTexture(new Rect(cx - 2.0f, cy - 2.0f, 4.0f, 4.0f), _whiteTex);
             GUI.color = Color.white;
 
-            // Optic Telemetry Readout (Rangefinder, Zero, Zoom, Wind)
+            // Integrated Tactical Laser Rangefinder & Ballistic Turret Readout inside lower-right glass (crisp high-contrast phosphor!)
             string rf = p.RangefinderDist > 1f ? $"{p.RangefinderDist:F0}m" : "---";
-            GUI.Label(new Rect(cx + r * 0.42f, cy - 26f, 150f, 22f), $"RNG  {rf}", _hudBoldStyle);
-            GUI.Label(new Rect(cx + r * 0.42f, cy - 4f, 150f, 22f), $"ZERO {p.ZeroDistance:F0}m", _smallStyle);
-            GUI.Label(new Rect(cx + r * 0.42f, cy + 16f, 150f, 22f), $"MAG  {p.ScopeZoom:F0}x", _smallStyle);
+            Vector3 wind = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : Vector3.zero;
+            float rx = cx + r * 0.34f, ry = cy + r * 0.20f;
+            GUI.color = new Color(0.02f, 0.04f, 0.02f, 0.65f);
+            GUI.DrawTexture(new Rect(rx - 6f, ry - 4f, 128f, 82f), _whiteTex);
+            GUI.color = new Color(0.72f, 1.0f, 0.64f, 0.98f);
+            GUI.Label(new Rect(rx, ry, 120f, 20f), $"LRF   {rf}", _hudBoldStyle);
+            GUI.Label(new Rect(rx, ry + 20f, 120f, 18f), $"ELEV  {p.ZeroDistance:F0}m", _smallStyle);
+            GUI.Label(new Rect(rx, ry + 36f, 120f, 18f), $"MAG   {p.ScopeZoom:F0}x FFP", _smallStyle);
+            GUI.Label(new Rect(rx, ry + 52f, 120f, 18f), $"WIND  {wind.magnitude:F1} m/s", _smallStyle);
+            GUI.color = Color.white;
         }
 
         private void DrawBinocularsOverlay(float w, float h, PlayerSniperController p)

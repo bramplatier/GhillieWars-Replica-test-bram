@@ -85,7 +85,7 @@ namespace GhillieWars
         {
             EnsureLoaded();
             foreach (var m in Maps) if (m.id == id) return m;
-            return Maps.Count > 0 ? Maps[0] : new MapDef { id = "forest_ravine", name = "Forest Ravine" };
+            return Maps.Count > 0 ? Maps[0] : new MapDef { id = "dense_forest", name = "Dense Forest" };
         }
 
         public static RifleDef GetRifle(string id)
@@ -232,21 +232,21 @@ namespace GhillieWars
             {
                 new LoadoutSlot
                 {
-                    name = "Woodland Recon",
-                    camo = CamoLoadout.ForMap("forest_ravine"),
-                    rifleId = "m24", foliageWrap = true, suppressor = true, bipod = true, finishId = "standard"
+                    name = "Forest Recon",
+                    camo = CamoLoadout.ForMap("dense_forest"),
+                    rifleId = "m24", foliageWrap = false, suppressor = true, bipod = true, finishId = "standard"
                 },
                 new LoadoutSlot
                 {
-                    name = "Urban Ghost",
-                    camo = CamoLoadout.ForMap("destroyed_city"),
+                    name = "Countryside Marksman",
+                    camo = CamoLoadout.ForMap("meadow_countryside"),
+                    rifleId = "vz54", foliageWrap = false, suppressor = false, bipod = true, finishId = "standard"
+                },
+                new LoadoutSlot
+                {
+                    name = "Alpine Ghost",
+                    camo = CamoLoadout.ForMap("snow_mountain"),
                     rifleId = "m40a3", foliageWrap = true, suppressor = true, bipod = true, finishId = "standard"
-                },
-                new LoadoutSlot
-                {
-                    name = "Alpine White",
-                    camo = CamoLoadout.ForMap("snow_mountains"),
-                    rifleId = "vz54", foliageWrap = true, suppressor = false, bipod = true, finishId = "standard"
                 }
             };
         }
@@ -348,7 +348,6 @@ namespace GhillieWars
                 case GameModeType.HideSeek: return "hide_seek";
                 case GameModeType.Deathmatch: return "deathmatch";
                 case GameModeType.TargetHunt: return "target_hunt";
-                case GameModeType.ShootingRange: return "shooting_range";
                 default: return "battle_royale";
             }
         }
@@ -361,7 +360,6 @@ namespace GhillieWars
                 case "hide_seek": return GameModeType.HideSeek;
                 case "deathmatch": return GameModeType.Deathmatch;
                 case "target_hunt": return GameModeType.TargetHunt;
-                case "shooting_range": return GameModeType.ShootingRange;
                 default: return GameModeType.BattleRoyale;
             }
         }

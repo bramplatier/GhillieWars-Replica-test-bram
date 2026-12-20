@@ -23,12 +23,14 @@ namespace GhillieWars
 
         private static readonly string[] ClipNames =
         {
-            "bipod_deploy", "birds_ambient", "bolt_cycle", "breath_exhale", "breath_inhale",
-            "bullet_whizz", "bush_rustle", "footstep_grass", "footstep_leaves", "footstep_metal",
-            "footstep_mud", "footstep_sand", "footstep_snow", "footstep_stone", "footstep_water",
-            "footstep_wood", "headshot_confirm", "hit_confirm", "pebble_clink", "rain_loop",
+            "bipod_deploy", "birds_ambient", "bolt_close", "bolt_cycle", "bolt_open",
+            "brass_clink", "breath_exhale", "breath_inhale", "bullet_whizz", "bush_rustle",
+            "footstep_grass", "footstep_leaves", "footstep_metal", "footstep_mud", "footstep_sand",
+            "footstep_snow", "footstep_stone", "footstep_water", "footstep_wood", "headshot_confirm",
+            "hit_confirm", "m40_shot", "mag_in", "mag_out", "pebble_clink", "rain_loop",
             "ribbon_chime", "rifle_echo_urban", "rifle_shot", "rifle_suppressed", "scope_click",
-            "smoke_hiss", "trinket_find", "twig_snap", "uav_ping", "vault_cloth", "waterfall_loop"
+            "smoke_hiss", "trinket_find", "twig_snap", "uav_ping", "vault_cloth", "vz54_shot",
+            "waterfall_loop"
         };
 
         private void Awake()
@@ -95,12 +97,11 @@ namespace GhillieWars
             AudioListener.volume = GameConfig.Profile?.settings?.masterVolume ?? 0.85f;
             if (_reverbZone != null)
             {
-                if (map.id == "destroyed_city" || map.id == "factory_desert") _reverbZone.reverbPreset = AudioReverbPreset.Alley;
-                else if (map.id == "rocky_mountains" || map.id == "snow_mountains") _reverbZone.reverbPreset = AudioReverbPreset.Mountains;
-                else if (map.id == "swamp") _reverbZone.reverbPreset = AudioReverbPreset.Plain;
+                if (map.id == "snow_mountain") _reverbZone.reverbPreset = AudioReverbPreset.Mountains;
+                else if (map.id == "meadow_countryside") _reverbZone.reverbPreset = AudioReverbPreset.Plain;
                 else _reverbZone.reverbPreset = AudioReverbPreset.Forest;
             }
-            bool hasBirds = map.id != "snow_mountains" && map.id != "factory_desert" && tod != TimeOfDayType.Night && weather != WeatherType.HeavyRain;
+            bool hasBirds = map.id != "snow_mountain" && tod != TimeOfDayType.Night && weather != WeatherType.HeavyRain;
             if (hasBirds && _clips.TryGetValue("birds_ambient", out var birds))
             {
                 _ambientBirds.clip = birds;
@@ -193,9 +194,10 @@ namespace GhillieWars
             Play3D(clip, worldPos, vol, 36f * stanceMul + 10f, 0.12f);
         }
 
-        public void PlayRifleShot(Vector3 worldPos, bool suppressed, bool isUrbanOrRavine)
+        public void PlayRifleShot(Vector3 worldPos, bool suppressed, bool isEchoBiome, string rifleId = "m24")
         {
-            string main = suppressed ? "rifle_suppressed" : "rifle_shot";
+            string main = suppressed ? "rifle_suppressed"
+                : (rifleId == "m40a3" ? "m40_shot" : (rifleId == "vz54" ? "vz54_shot" : "rifle_shot"));
             float maxDist = suppressed ? 115f : 380f;
             float vol = suppressed ? 0.65f : 0.96f;
 
@@ -210,11 +212,11 @@ namespace GhillieWars
             }
 
             if (soundDelay > 0.04f)
-                StartCoroutine(DelayedShotReport(main, worldPos, vol, maxDist, soundDelay, !suppressed && isUrbanOrRavine));
+                StartCoroutine(DelayedShotReport(main, worldPos, vol, maxDist, soundDelay, !suppressed && isEchoBiome));
             else
             {
                 Play3D(main, worldPos, vol, maxDist, 0.04f);
-                if (!suppressed && isUrbanOrRavine)
+                if (!suppressed && isEchoBiome)
                     StartCoroutine(DelayedEcho(worldPos, 0.24f, 0.42f));
             }
         }

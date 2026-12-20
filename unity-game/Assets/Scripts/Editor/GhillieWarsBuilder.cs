@@ -64,6 +64,13 @@ public static class GhillieWarsBuilder
         BuildLinuxExecutable();
     }
 
+    [MenuItem("Ghillie Wars/Build Linux Omarchy Only")]
+    public static void BuildLinuxOnly()
+    {
+        ConfigurePipelineQuality();
+        BuildLinuxExecutable();
+    }
+
     // Converts Poly Haven ARM (R=AO, G=Roughness, B=Metallic) into Unity HDRP MaskMap (R=Metal, G=AO, B=0.5, A=1-Roughness)
     private static void PackPolyHavenTextures()
     {
@@ -200,7 +207,7 @@ public static class GhillieWarsBuilder
                 }
                 else
                 {
-                    bool isUtil = name == "smoke_puff" || name == "scope_vignette" || name == "footprint_decal";
+                    bool isUtil = name == "smoke_puff" || name == "scope_vignette" || name == "scope_optic_glass" || name == "footprint_decal";
                     if (!imp.sRGBTexture) { imp.sRGBTexture = true; dirty = true; }
                     if (!imp.alphaIsTransparency) { imp.alphaIsTransparency = true; dirty = true; }
                     if (imp.wrapMode != TextureWrapMode.Clamp) { imp.wrapMode = TextureWrapMode.Clamp; dirty = true; }

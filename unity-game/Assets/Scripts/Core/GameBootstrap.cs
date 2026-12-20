@@ -10,7 +10,7 @@ namespace GhillieWars
         public static GameBootstrap Instance { get; private set; }
 
         public AppScreen CurrentScreen { get; private set; } = AppScreen.MainMenu;
-        public string SelectedMapId { get; set; } = "forest_ravine";
+        public string SelectedMapId { get; set; } = "dense_forest";
         public GameModeType SelectedMode { get; set; } = GameModeType.BattleRoyale;
         public TimeOfDayType SelectedTime { get; set; } = TimeOfDayType.Morning;
         public WeatherType SelectedWeather { get; set; } = WeatherType.Clear;
@@ -222,15 +222,10 @@ namespace GhillieWars
             EcologicalFoliageSystem.Instance.Populate(map, TerrainWorldBuilder.Instance, seed);
             SpatialAudioManager.Instance.ConfigureAmbience(map, weather, tod);
 
-            // Spawn local sniper with accurate inward facing toward (0,0)!
+            // Spawn local sniper with accurate inward facing toward (0,0) on clear dry ground!
             Vector3 spawnPos;
             float spawnYawDeg;
-            if (mode == GameModeType.ShootingRange || map.id == "shooting_range")
-            {
-                spawnPos = new Vector3(0f, TerrainWorldBuilder.Instance.SampleHeight(0f, -800f) + 0.35f, -800f);
-                spawnYawDeg = 0f; // Looking straight +Z down the 1-mile range
-            }
-            else if (forcedSpawn.HasValue)
+            if (forcedSpawn.HasValue)
             {
                 spawnPos = forcedSpawn.Value;
                 spawnPos.y = TerrainWorldBuilder.Instance.SampleHeight(spawnPos.x, spawnPos.z);
@@ -239,9 +234,11 @@ namespace GhillieWars
             else
             {
                 float ang = (seed % 360) * Mathf.Deg2Rad;
-                float r = map.id == "destroyed_city" ? 64f : 72f;
+                float r = 74f;
                 float sx = Mathf.Cos(ang) * r, sz = Mathf.Sin(ang) * r;
-                spawnPos = new Vector3(sx, TerrainWorldBuilder.Instance.SampleHeight(sx, sz), sz);
+                float sy = TerrainWorldBuilder.Instance.SampleHeight(sx, sz);
+                if (sy < map.waterLevel + 0.5f) { sx += 24f; sy = TerrainWorldBuilder.Instance.SampleHeight(sx, sz); }
+                spawnPos = new Vector3(sx, sy, sz);
                 spawnYawDeg = Mathf.Atan2(-sx, -sz) * Mathf.Rad2Deg;
             }
 
@@ -260,7 +257,7 @@ namespace GhillieWars
             };
 
             // Fill remaining slots up to 5 snipers with tactical AI bots
-            if (spawnBots && mode != GameModeType.ShootingRange)
+            if (spawnBots)
             {
                 int humanCount = UnityMultiplayerClient.IsInOnlineMatch ? Mathf.Max(1, UnityMultiplayerClient.Instance.Roster.Count) : 1;
                 int botCount = Mathf.Clamp(5 - humanCount, 0, 4);
@@ -268,9 +265,11 @@ namespace GhillieWars
                 for (int i = 0; i < botCount; i++)
                 {
                     float a = (seed % 360) * Mathf.Deg2Rad + ((i + 1) / 5f) * Mathf.PI * 2f;
-                    float r = map.id == "destroyed_city" ? 54f : 68f;
+                    float r = 72f;
                     float bx = Mathf.Cos(a) * r, bz = Mathf.Sin(a) * r;
-                    Vector3 bPos = new Vector3(bx, TerrainWorldBuilder.Instance.SampleHeight(bx, bz), bz);
+                    float by = TerrainWorldBuilder.Instance.SampleHeight(bx, bz);
+                    if (by < map.waterLevel + 0.5f) { bx += 22f; by = TerrainWorldBuilder.Instance.SampleHeight(bx, bz); }
+                    Vector3 bPos = new Vector3(bx, by, bz);
 
                     var bGo = new GameObject($"AI_Sniper_{i + 1}");
                     var bot = bGo.AddComponent<SniperAIController>();
@@ -286,7 +285,7 @@ namespace GhillieWars
             LocalDeaths = 0;
             LongestShotThisMatch = 0f;
             ZoneRadius = map.playableRadius;
-            MatchTimeLeft = mode == GameModeType.ShootingRange ? 900f : 270f;
+            MatchTimeLeft = 270f;
             KillFeed.Clear();
             SoundPings.Clear();
             ActiveRibbonText = "";
@@ -454,7 +453,7 @@ namespace GhillieWars
                 AliveCount = alive;
 
                 // Solo match win/loss resolution
-                if (!_isQaMode && !UnityMultiplayerClient.IsInOnlineMatch && SelectedMode != GameModeType.ShootingRange && SelectedMode != GameModeType.Deathmatch)
+                if (!_isQaMode && !UnityMultiplayerClient.IsInOnlineMatch && SelectedMode != GameModeType.Deathmatch)
                 {
                     if (LocalPlayer != null && !LocalPlayer.IsAlive)
                     {

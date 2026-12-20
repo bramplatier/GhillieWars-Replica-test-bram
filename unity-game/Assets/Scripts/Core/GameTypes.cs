@@ -7,7 +7,7 @@ namespace GhillieWars
     public enum Stance { Stand, Crouch, Kneel, Prone }
     public enum WeatherType { Clear, Overcast, Mist, Rain, HeavyRain, Snow }
     public enum TimeOfDayType { Morning, Day, Overcast, Dusk, Night }
-    public enum GameModeType { BattleRoyale, TeamSnipers, HideSeek, Deathmatch, TargetHunt, ShootingRange }
+    public enum GameModeType { BattleRoyale, TeamSnipers, HideSeek, Deathmatch, TargetHunt }
     public enum AppScreen { MainMenu, Playing, Customize, Pause, MatchOver, Settings }
     public enum AIDifficulty { Recruit, Marksman, Ghost }
 
@@ -201,21 +201,11 @@ namespace GhillieWars
         {
             switch (mapId)
             {
-                case "snow_mountains":
+                case "snow_mountain":
                     return new CamoLoadout { head = "snow", body = "snow", hands = "snow", legs = "snow", feet = "stone" };
-                case "meadows":
+                case "meadow_countryside":
                     return new CamoLoadout { head = "meadow_grass", body = "meadow_grass", hands = "meadow_grass", legs = "meadow_grass", feet = "forest_dirt" };
-                case "factory_desert":
-                    return new CamoLoadout { head = "concrete", body = "concrete", hands = "stone", legs = "concrete", feet = "rust" };
-                case "coast_dunes":
-                    return new CamoLoadout { head = "sand", body = "dry_grass", hands = "sand", legs = "sand", feet = "sand" };
-                case "destroyed_city":
-                    return new CamoLoadout { head = "urban_rubble", body = "urban_rubble", hands = "concrete", legs = "urban_rubble", feet = "stone" };
-                case "swamp":
-                    return new CamoLoadout { head = "forest_moss", body = "mud_bark", hands = "forest_moss", legs = "mud_bark", feet = "mud_bark" };
-                case "rocky_mountains":
-                    return new CamoLoadout { head = "stone", body = "stone", hands = "stone", legs = "forest_dirt", feet = "stone" };
-                default:
+                default: // dense_forest
                     return new CamoLoadout { head = "bramble_brush", body = "forest_moss", hands = "bramble_brush", legs = "forest_moss", feet = "mud_bark" };
             }
         }

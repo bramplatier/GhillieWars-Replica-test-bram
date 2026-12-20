@@ -37,6 +37,9 @@ namespace GhillieWars
         public float SuppressionFlinch { get; private set; }
         public bool KillcamActive => _killcamTimer > 0f;
         public string KillcamLabel { get; private set; } = "";
+        public float AdsBlend { get; private set; }
+        public bool ShowScopeOptic => IsScoped && AdsBlend >= 0.84f;
+        public Vector2 ScopeParallaxOffset => new Vector2(_scopeLagX, _scopeLagY);
 
         public System.Action<Vector3, Vector3, string, bool> OnLocalFired; // (origin, aimDir, rifleId, suppressed)
         public System.Action<string, Vector3> OnLocalToolUsed; // ("smoke"/"decoy", pos)
@@ -62,6 +65,8 @@ namespace GhillieWars
         private float _concealEvalTimer;
         private float _killcamTimer;
         private Vector3 _killcamTargetPos;
+        private float _scopeLagX;
+        private float _scopeLagY;
 
         public void Initialize(Camera cam, LoadoutSlot slot, Vector3 spawnPos, float facingYawDeg)
         {
@@ -105,13 +110,15 @@ namespace GhillieWars
             PitchDeg = pitchDeg;
             CurrentStance = stance;
             IsScoped = scoped;
+            AdsBlend = scoped ? 1f : 0f;
+            _scopeLagX = 0f; _scopeLagY = 0f;
             IsThirdPerson = thirdPerson;
             IsBinoculars = false;
             FreelookYawOffset = 0f;
             transform.rotation = Quaternion.Euler(0f, YawDeg, 0f);
             if (CharacterRig != null)
             {
-                CharacterRig.SetFirstPersonVisibility(!thirdPerson, scoped || IsBinoculars);
+                CharacterRig.SetFirstPersonVisibility(!thirdPerson, ShowScopeOptic || IsBinoculars);
                 CharacterRig.UpdatePose(stance, 0f, pitchDeg, scoped, 0f, 1f);
             }
             UpdateCameraTransform(0.016f);
@@ -214,10 +221,15 @@ namespace GhillieWars
                 Concealment = ConcealmentSystem.Evaluate(transform.position, CurrentStance, Velocity.magnitude, CharacterRig.Loadout, RecentlyFired, IsScoped);
             }
 
+            // Smooth ADS eye-relief transition (lifts 3D scope to eye before opening optical glass!)
+            AdsBlend = Mathf.MoveTowards(AdsBlend, IsScoped ? 1f : 0f, dt * 5.2f);
+            _scopeLagX = Mathf.Lerp(_scopeLagX, 0f, Mathf.Min(1f, dt * 9.5f));
+            _scopeLagY = Mathf.Lerp(_scopeLagY, 0f, Mathf.Min(1f, dt * 9.5f));
+
             // Update foliage flattening & character rig animation
             EcologicalFoliageSystem.Instance?.UpdateSniperState(0, transform.position, Velocity, CurrentStance, IsAlive);
             float rollAngle = _rollTimer > 0f ? Mathf.Lerp(360f * _rollDir, 0f, _rollTimer / 0.52f) : 0f;
-            CharacterRig.SetFirstPersonVisibility(!IsThirdPerson, IsScoped || IsBinoculars);
+            CharacterRig.SetFirstPersonVisibility(!IsThirdPerson, ShowScopeOptic || IsBinoculars);
             CharacterRig.UpdatePose(CurrentStance, Velocity.magnitude, PitchDeg, IsScoped, rollAngle, dt);
             UpdateCameraTransform(dt);
         }
@@ -229,6 +241,8 @@ namespace GhillieWars
             float sens = (IsScoped ? (1.4f / (ScopeZoom * 0.42f)) : (IsBinoculars ? 0.6f : 2.1f)) * userSens;
             float mx = Input.GetAxis("Mouse X") * sens;
             float my = Input.GetAxis("Mouse Y") * sens;
+            _scopeLagX = Mathf.Clamp(_scopeLagX + mx * 0.045f, -0.35f, 0.35f);
+            _scopeLagY = Mathf.Clamp(_scopeLagY - my * 0.045f, -0.35f, 0.35f);
 
             if (Input.GetKey(KeyCode.LeftAlt) && !IsScoped)
             {
@@ -426,11 +440,8 @@ namespace GhillieWars
             if (world != null)
             {
                 float maxR = world.CurrentMap.playableRadius + 14f;
-                if (world.CurrentMap.id != "shooting_range")
-                {
-                    float r = Mathf.Sqrt(nextPos.x * nextPos.x + nextPos.z * nextPos.z);
-                    if (r > maxR) { nextPos.x *= maxR / r; nextPos.z *= maxR / r; }
-                }
+                float r = Mathf.Sqrt(nextPos.x * nextPos.x + nextPos.z * nextPos.z);
+                if (r > maxR) { nextPos.x *= maxR / r; nextPos.z *= maxR / r; }
 
                 // Horizontal raycast against solid walls/buildings
                 if (horizontal.sqrMagnitude > 0.0001f)
@@ -541,7 +552,7 @@ namespace GhillieWars
             if (Input.GetKeyDown(rKey) && _reloadTimer <= 0f && ReserveAmmo > 0 && AmmoInMag < CharacterRig.Rifle.Def.magSize)
             {
                 _reloadTimer = CharacterRig.Rifle.Def.reloadTime;
-                SpatialAudioManager.Instance?.Play2D("bolt_cycle", 0.6f);
+                CharacterRig.Rifle.TriggerReloadAnimation(_reloadTimer);
             }
 
             // Fire [LMB]
@@ -566,7 +577,7 @@ namespace GhillieWars
                     EcologicalFoliageSystem.Instance?.TriggerMuzzleBlast(origin, dir, CharacterRig.Rifle.HasSuppressor, CurrentStance == Stance.Prone);
                     CharacterRig.Rifle.TriggerFireVisuals();
                     _cameraTrauma = Mathf.Min(1f, _cameraTrauma + (CharacterRig.Rifle.HasSuppressor ? 0.22f : 0.42f));
-                    if (def.action == "bolt") Invoke(nameof(PlayBoltSound), 0.34f);
+                    _scopeLagY = Mathf.Clamp(_scopeLagY + 0.26f, -0.35f, 0.35f);
 
                     // Recoil kick (reduced by prone/bipod/bracing!)
                     float stab = IsBipodDeployed ? 0.42f : (IsWeaponBraced ? 0.58f : (CurrentStance == Stance.Prone ? 0.65f : 1.0f));
@@ -576,7 +587,7 @@ namespace GhillieWars
                 else if (ReserveAmmo > 0)
                 {
                     _reloadTimer = CharacterRig.Rifle.Def.reloadTime;
-                    SpatialAudioManager.Instance?.Play2D("bolt_cycle", 0.55f);
+                    CharacterRig.Rifle.TriggerReloadAnimation(_reloadTimer);
                 }
             }
 
@@ -647,29 +658,35 @@ namespace GhillieWars
                 PlayerCam.transform.position = transform.position + Vector3.up * (_eyeHeight + bobY);
                 PlayerCam.transform.rotation = camRot;
 
-                // Tarkov / Ready-or-Not Barrel Obstruction Folding + Procedural Breath/Stride Sway!
-                if (CharacterRig != null && CharacterRig.Rifle != null && !IsScoped && !IsBinoculars)
+                // Tarkov / Ready-or-Not Barrel Obstruction Folding + Smooth ADS Eye-Relief Lift + Breath/Stride Sway!
+                if (CharacterRig != null && CharacterRig.Rifle != null && !ShowScopeOptic && !IsBinoculars)
                 {
-                    bool obstructed = Physics.Raycast(PlayerCam.transform.position, PlayerCam.transform.forward, out RaycastHit wHit, 0.95f)
+                    bool obstructed = !IsScoped && Physics.Raycast(PlayerCam.transform.position, PlayerCam.transform.forward, out RaycastHit wHit, 0.95f)
                                       && wHit.collider.GetComponent<SniperHitbox>() == null;
                     _barrelFoldBlend = Mathf.MoveTowards(_barrelFoldBlend, obstructed ? 1f : 0f, dt * 6.5f);
 
-                    float hipSwayX = Mathf.Cos(_swayPhase * 0.85f) * 0.008f + Mathf.Sin(_walkBobPhase) * Mathf.Clamp01(hSpeed / 4f) * 0.018f;
-                    float hipSwayY = Mathf.Sin(_swayPhase * 1.7f) * 0.006f + Mathf.Abs(Mathf.Cos(_walkBobPhase)) * Mathf.Clamp01(hSpeed / 4f) * -0.015f;
-                    Vector3 baseLocal = new Vector3(0.24f + hipSwayX, -0.22f + hipSwayY, 0.56f);
-                    Vector3 foldLocal = new Vector3(0.18f, -0.32f, 0.24f);
-                    CharacterRig.Rifle.transform.position = PlayerCam.transform.TransformPoint(Vector3.Lerp(baseLocal, foldLocal, _barrelFoldBlend));
-                    Quaternion baseRot = Quaternion.Euler(1.5f, -3.5f, 0f);
+                    float adsT = Mathf.SmoothStep(0f, 1f, AdsBlend);
+                    float hipSwayX = (Mathf.Cos(_swayPhase * 0.85f) * 0.007f + Mathf.Sin(_walkBobPhase) * Mathf.Clamp01(hSpeed / 4f) * 0.015f) * (1f - adsT);
+                    float hipSwayY = (Mathf.Sin(_swayPhase * 1.7f) * 0.005f + Mathf.Abs(Mathf.Cos(_walkBobPhase)) * Mathf.Clamp01(hSpeed / 4f) * -0.012f) * (1f - adsT);
+                    Vector3 hipLocal = new Vector3(0.21f + hipSwayX, -0.185f + hipSwayY, 0.46f);
+                    Vector3 adsLocal = new Vector3(0.0f, -0.102f, 0.25f);
+                    Vector3 foldLocal = new Vector3(0.18f, -0.32f, 0.22f);
+                    Vector3 targetLocal = Vector3.Lerp(Vector3.Lerp(hipLocal, adsLocal, adsT), foldLocal, _barrelFoldBlend);
+                    CharacterRig.Rifle.transform.position = PlayerCam.transform.TransformPoint(targetLocal);
+
+                    Quaternion hipRot = Quaternion.Euler(1.2f, -4.5f, 0f);
+                    Quaternion adsRot = Quaternion.identity;
                     Quaternion foldRot = Quaternion.Euler(-48f, -26f, 16f);
-                    CharacterRig.Rifle.transform.rotation = PlayerCam.transform.rotation * Quaternion.Slerp(baseRot, foldRot, _barrelFoldBlend);
-                    CharacterRig.Rifle.transform.localScale = Vector3.one * 0.72f;
+                    Quaternion targetRot = Quaternion.Slerp(Quaternion.Slerp(hipRot, adsRot, adsT), foldRot, _barrelFoldBlend);
+                    CharacterRig.Rifle.transform.rotation = PlayerCam.transform.rotation * targetRot;
+                    CharacterRig.Rifle.transform.localScale = Vector3.one * Mathf.Lerp(0.84f, 0.96f, adsT);
                 }
             }
 
             float baseFov = GameConfig.Profile?.settings?.fov ?? 68f;
-            float targetFov = IsScoped ? (62f / ScopeZoom) : (IsBinoculars ? 14f : baseFov);
+            float targetFov = ShowScopeOptic ? (62f / ScopeZoom) : (IsScoped ? Mathf.Lerp(baseFov, 36f, AdsBlend) : (IsBinoculars ? 14f : baseFov));
             PlayerCam.fieldOfView = Mathf.Lerp(PlayerCam.fieldOfView, targetFov, Mathf.Min(1f, dt * 16f));
-            HDRPWeatherController.Instance?.SetVignette(IsScoped ? 0.44f : (Health < 40f ? 0.38f : 0.16f));
+            HDRPWeatherController.Instance?.SetVignette(ShowScopeOptic ? 0.44f : (Health < 40f ? 0.38f : 0.16f));
         }
     }
 }

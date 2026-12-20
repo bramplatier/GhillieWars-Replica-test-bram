@@ -116,9 +116,9 @@ namespace GhillieWars
                 GameConfig.Profile.shotsFired++;
             }
 
-            string mapId = TerrainWorldBuilder.Instance?.CurrentMap?.id ?? "forest_ravine";
-            bool echo = mapId == "destroyed_city" || mapId == "forest_ravine" || mapId == "factory_desert" || mapId == "rocky_mountains";
-            SpatialAudioManager.Instance?.PlayRifleShot(muzzlePos, suppressed, echo);
+            string mapId = TerrainWorldBuilder.Instance?.CurrentMap?.id ?? "dense_forest";
+            bool echo = mapId == "dense_forest" || mapId == "snow_mountain";
+            SpatialAudioManager.Instance?.PlayRifleShot(muzzlePos, suppressed, echo, rifle.id);
         }
 
         public void ThrowDistractionStone(Vector3 origin, Vector3 forward)
