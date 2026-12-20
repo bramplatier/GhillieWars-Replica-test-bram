@@ -1,4 +1,4 @@
-node_modules/
+﻿node_modules/
 dist/
 .env
 .env.*
@@ -10,3 +10,26 @@ coverage/
 *.tmp
 .vscode/
 .idea/
+
+# Unity 6 HDRP
+unity-game/Library/
+unity-game/Temp/
+unity-game/Obj/
+unity-game/Logs/
+unity-game/Builds/
+unity-game/UserSettings/
+unity-game/MemoryCaptures/
+unity-game/Recordings/
+unity-game/Screenshots/
+unity-game/*.csproj
+unity-game/*.sln
+unity-game/*.slnx
+unity-game/*.unityproj
+unity-game/*.pidb
+unity-game/*.booproj
+unity-game/*.svd
+unity-game/*.pdb
+unity-game/*.mdb
+unity-game/*.opendb
+unity-game/*.VC.db
+unity-game/.vs/

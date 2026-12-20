@@ -1,0 +1,727 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace GhillieWars
+{
+    public class EcologicalFoliageSystem : MonoBehaviour
+    {
+        public static EcologicalFoliageSystem Instance { get; private set; }
+
+        private struct GrassInstance
+        {
+            public Vector3 pos;
+            public float yaw;
+            public float scale;
+            public float phase;
+            public float flatten;    // 0 = upright, 1 = flattened by prone/walk sniper
+            public Vector2 bendDir;  // XZ bend direction
+            public float bendAmount;
+            public int typeIdx;      // 0=grass, 1=dryGrass, 2=wildflower, 3=fern, 4=fernBroad, 5=reeds
+        }
+
+        private struct BushInstance
+        {
+            public Vector3 pos;
+            public float yaw;
+            public float scale;
+            public float radius;
+            public float height;
+            public float shake;
+            public float lastRustleTime;
+            public int typeIdx;      // 0=bramble, 1=thorn, 2=bush, 3=sapling
+            public bool isTreeCanopy;
+        }
+
+        private struct CanopyShadeVolume
+        {
+            public Vector3 center;
+            public float radius;
+            public float density;
+        }
+
+        private struct FootprintDecal
+        {
+            public GameObject go;
+            public Material mat;
+            public float age;
+        }
+
+        private readonly List<GrassInstance> _grass = new List<GrassInstance>(26000);
+        private readonly List<BushInstance> _bushes = new List<BushInstance>(1800);
+        private readonly List<CanopyShadeVolume> _shades = new List<CanopyShadeVolume>(600);
+        private readonly List<SmokeCloud> _smokeClouds = new List<SmokeCloud>();
+        private readonly List<FootprintDecal> _footprints = new List<FootprintDecal>();
+        private readonly SniperInteractionState[] _snipers = new SniperInteractionState[5];
+
+        private readonly Mesh[] _grassMeshes = new Mesh[6];
+        private readonly Material[] _grassMats = new Material[6];
+        private readonly Mesh[] _bushMeshes = new Mesh[4];
+        private readonly Material[] _bushMats = new Material[4];
+        private readonly List<Matrix4x4>[] _grassBatches = new List<Matrix4x4>[6];
+        private readonly List<Matrix4x4>[] _bushBatches = new List<Matrix4x4>[4];
+        private readonly Matrix4x4[] _uploadBuffer = new Matrix4x4[1023];
+
+        private GameObject _staticFoliageRoot;
+        private Camera _cullCam;
+        private MapDef _map;
+
+        public System.Action<string, Vector3> OnEnvironmentalEvent; // ("twig_snap" / "bush_rustle", worldPos)
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+            Instance = this;
+            for (int i = 0; i < 6; i++) _grassBatches[i] = new List<Matrix4x4>(4096);
+            for (int i = 0; i < 4; i++) _bushBatches[i] = new List<Matrix4x4>(512);
+        }
+
+        public void SetCamera(Camera cam) => _cullCam = cam;
+
+        public void UpdateSniperState(int slot, Vector3 pos, Vector3 vel, Stance stance, bool active)
+        {
+            if (slot < 0 || slot >= _snipers.Length) return;
+            _snipers[slot] = new SniperInteractionState { position = pos, velocity = vel, stance = stance, active = active };
+        }
+
+        public void Clear()
+        {
+            _grass.Clear();
+            _bushes.Clear();
+            _shades.Clear();
+            foreach (var s in _smokeClouds) if (s.root != null) Destroy(s.root);
+            _smokeClouds.Clear();
+            foreach (var fp in _footprints) if (fp.go != null) Destroy(fp.go);
+            _footprints.Clear();
+            if (_staticFoliageRoot != null) Destroy(_staticFoliageRoot);
+            _staticFoliageRoot = null;
+        }
+
+        private static float Hypot(float a, float b) => Mathf.Sqrt(a * a + b * b);
+
+        public void Populate(MapDef map, TerrainWorldBuilder world, int seed = 1337)
+        {
+            Clear();
+            _map = map;
+            _staticFoliageRoot = new GameObject($"Foliage_{map.id}");
+            _staticFoliageRoot.transform.SetParent(transform);
+
+            PrepareBotanicalMeshesAndMaterials(map);
+
+            var rng = new System.Random(seed ^ map.id.GetHashCode());
+            float playR = map.id == "shooting_range" ? 130f : map.playableRadius;
+
+            // 1. Branching Pine & Oak Trees with solid trunk colliders + under-tree bush/fern rings!
+            var barkMat = GameConfig.CreatePBRMaterial("bark", new Color(0.84f, 0.80f, 0.76f), 1.35f, 1.5f, 0.24f);
+            Color pineTint = map.id == "snow_mountains" ? new Color(0.84f, 0.90f, 0.92f) : new Color(0.76f, 0.84f, 0.72f);
+            Color oakTint = map.id == "destroyed_city" ? new Color(0.78f, 0.74f, 0.56f) : new Color(0.82f, 0.88f, 0.70f);
+            var pineLeafMat = GameConfig.CreateFoliageMaterial("pine_canopy", pineTint, 0.34f, 0.20f);
+            var oakLeafMat = GameConfig.CreateFoliageMaterial("oak_canopy", oakTint, 0.34f, 0.22f);
+
+            Mesh[] pineVariants =
+            {
+                ProceduralMeshFactory.BuildPineTreeMesh(13.5f, 0.32f, 101),
+                ProceduralMeshFactory.BuildPineTreeMesh(16.2f, 0.38f, 102),
+                ProceduralMeshFactory.BuildPineTreeMesh(11.4f, 0.28f, 103)
+            };
+            Mesh[] oakVariants =
+            {
+                ProceduralMeshFactory.BuildOakTreeMesh(11.0f, 0.44f, 201),
+                ProceduralMeshFactory.BuildOakTreeMesh(13.2f, 0.48f, 202)
+            };
+
+            var treePositions = new List<Vector3>(map.treeCount);
+            int placedTrees = 0;
+            for (int attempt = 0; attempt < map.treeCount * 4 && placedTrees < map.treeCount; attempt++)
+            {
+                float x, z;
+                if (map.id == "shooting_range")
+                {
+                    float side = rng.NextDouble() > 0.5 ? 1f : -1f;
+                    x = side * (36f + (float)rng.NextDouble() * 88f);
+                    z = -840f + (float)rng.NextDouble() * 1720f;
+                }
+                else
+                {
+                    float ang = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                    float r = Mathf.Sqrt((float)rng.NextDouble()) * (playR + 12f);
+                    x = Mathf.Cos(ang) * r;
+                    z = Mathf.Sin(ang) * r;
+                }
+
+                // Ecological clearing noise — natural glades & open risky lanes!
+                float groveNoise = Mathf.PerlinNoise(x * 0.022f + 19f, z * 0.022f + 63f);
+                if (groveNoise < 0.34f) continue;
+                if (map.id == "destroyed_city" && Hypot(x, z) < 58f) continue;
+                if (map.id == "forest_ravine" && Hypot(x - 68f, z + 52f) < 12f) continue;
+
+                float y = world.SampleHeight(x, z);
+                if (y < map.waterLevel + 0.8f) continue;
+                if (1f - world.SampleNormal(x, z).y > 0.30f) continue;
+
+                bool tooClose = false;
+                for (int k = 0; k < treePositions.Count; k++)
+                {
+                    if ((treePositions[k] - new Vector3(x, y, z)).sqrMagnitude < 22f) { tooClose = true; break; }
+                }
+                if (tooClose) continue;
+
+                bool isPine = map.id == "snow_mountains" || map.id == "coast_dunes" || rng.NextDouble() > 0.34;
+                var tGo = new GameObject(isPine ? $"Pine_{placedTrees}" : $"Oak_{placedTrees}");
+                tGo.transform.SetParent(_staticFoliageRoot.transform);
+                tGo.transform.position = new Vector3(x, y - 0.15f, z);
+                tGo.transform.rotation = Quaternion.Euler((float)(rng.NextDouble() * 4 - 2), (float)(rng.NextDouble() * 360f), (float)(rng.NextDouble() * 4 - 2));
+                float sc = 0.84f + (float)rng.NextDouble() * 0.42f;
+                tGo.transform.localScale = Vector3.one * sc;
+
+                var mf = tGo.AddComponent<MeshFilter>();
+                mf.sharedMesh = isPine ? pineVariants[placedTrees % pineVariants.Length] : oakVariants[placedTrees % oakVariants.Length];
+                var mr = tGo.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = new[] { barkMat, isPine ? pineLeafMat : oakLeafMat };
+
+                // Solid trunk capsule collider ONLY (matches trunk diameter — zero invisible foliage walls!)
+                var col = tGo.AddComponent<CapsuleCollider>();
+                col.center = new Vector3(0f, 3.8f, 0f);
+                col.radius = isPine ? 0.36f : 0.46f;
+                col.height = 7.6f;
+
+                treePositions.Add(new Vector3(x, y, z));
+                _shades.Add(new CanopyShadeVolume { center = new Vector3(x, y + 3.5f, z), radius = 5.4f * sc, density = 0.72f });
+                world.SolidObstacles.Add(new SolidObstacle { center = new Vector3(x, y, z), radius = col.radius * sc, height = 8f, surface = "wood" });
+
+                // Ecological under-tree shrub/fern/dead-leaf ring!
+                int underCount = map.id == "snow_mountains" ? 2 : 4;
+                for (int u = 0; u < underCount; u++)
+                {
+                    float ua = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                    float ur = 1.8f + (float)rng.NextDouble() * 3.6f;
+                    float ux = x + Mathf.Cos(ua) * ur;
+                    float uz = z + Mathf.Sin(ua) * ur;
+                    float uy = world.SampleHeight(ux, uz);
+                    if (uy < map.waterLevel + 0.3f) continue;
+
+                    if (u == 0 && rng.NextDouble() > 0.25)
+                    {
+                        AddBush(new Vector3(ux, uy, uz), (float)(rng.NextDouble() * 360f), 0.85f + (float)rng.NextDouble() * 0.65f,
+                            map.id == "snow_mountains" ? 3 : rng.Next(0, 4));
+                    }
+                    else
+                    {
+                        _grass.Add(new GrassInstance
+                        {
+                            pos = new Vector3(ux, uy, uz),
+                            yaw = (float)(rng.NextDouble() * 360f),
+                            scale = 0.88f + (float)rng.NextDouble() * 0.55f,
+                            phase = (float)(rng.NextDouble() * 6.28f),
+                            typeIdx = rng.NextDouble() > 0.45 ? 3 : 4 // ferns under trees!
+                        });
+                    }
+                }
+                placedTrees++;
+            }
+
+            // 2. Fallen Moss Logs & Weathered Tree Stumps (solid ballistic & movement cover!)
+            var mossPatchMat = GameConfig.CreateFoliageMaterial("ivy_moss_patch", new Color(0.76f, 0.84f, 0.68f), 0.28f, 0.25f);
+            var leafPatchMat = GameConfig.CreateFoliageMaterial("dead_leaves_patch", new Color(0.84f, 0.76f, 0.66f), 0.28f, 0.22f);
+            Mesh patchMesh = ProceduralMeshFactory.BuildGroundPatch(3.2f);
+            int logCount = map.id == "factory_desert" || map.id == "shooting_range" ? 4 : 26;
+            for (int i = 0; i < logCount; i++)
+            {
+                float a = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                float r = 16f + (float)rng.NextDouble() * (playR - 24f);
+                float lx = Mathf.Cos(a) * r, lz = Mathf.Sin(a) * r;
+                if (map.id == "destroyed_city" && Hypot(lx, lz) < 55f) continue;
+                float ly = world.SampleHeight(lx, lz);
+                if (ly < map.waterLevel + 0.5f) continue;
+
+                bool isLog = i % 3 != 0;
+                var go = new GameObject(isLog ? $"FallenLog_{i}" : $"Stump_{i}");
+                go.transform.SetParent(_staticFoliageRoot.transform);
+                go.transform.position = new Vector3(lx, ly - 0.08f, lz);
+                float yaw = (float)(rng.NextDouble() * 360f);
+                go.transform.rotation = Quaternion.Euler(0, yaw, 0);
+                var mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = isLog
+                    ? ProceduralMeshFactory.BuildFallenLogMesh(3.8f + (float)rng.NextDouble() * 2.2f, 0.32f + (float)rng.NextDouble() * 0.14f, 40 + i % 5)
+                    : ProceduralMeshFactory.BuildTreeStumpMesh(0.75f + (float)rng.NextDouble() * 0.45f, 0.42f + (float)rng.NextDouble() * 0.2f, 50 + i % 5);
+                go.AddComponent<MeshRenderer>().sharedMaterial = barkMat;
+                var bc = go.AddComponent<BoxCollider>();
+                bc.size = isLog ? new Vector3(4.5f, 0.75f, 0.78f) : new Vector3(0.95f, 1.0f, 0.95f);
+                bc.center = new Vector3(0, isLog ? 0.34f : 0.48f, 0);
+
+                world.SolidObstacles.Add(new SolidObstacle { center = new Vector3(lx, ly, lz), radius = isLog ? 1.4f : 0.6f, height = 0.9f, surface = "wood" });
+                world.CoverLedges.Add(new CoverLedge { position = new Vector3(lx, ly + 0.72f, lz), normal = Vector3.up, width = isLog ? 4.2f : 0.9f, topY = ly + 0.72f });
+
+                // Ground moss & fallen leaves near logs/stumps
+                var patch = new GameObject("GroundLitter");
+                patch.transform.SetParent(_staticFoliageRoot.transform);
+                patch.transform.position = new Vector3(lx, ly + 0.03f, lz);
+                patch.transform.rotation = Quaternion.FromToRotation(Vector3.up, world.SampleNormal(lx, lz)) * Quaternion.Euler(0, yaw, 0);
+                patch.AddComponent<MeshFilter>().sharedMesh = patchMesh;
+                patch.AddComponent<MeshRenderer>().sharedMaterial = (i % 2 == 0) ? mossPatchMat : leafPatchMat;
+            }
+
+            // 3. Rock-Edge Overgrowth (thick brambles, ferns & grass hugging boulders for realistic cover)
+            foreach (var bp in world.BoulderPositions)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    float a = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                    Vector3 p = bp + new Vector3(Mathf.Cos(a) * 2.1f, 0f, Mathf.Sin(a) * 2.1f);
+                    p.y = world.SampleHeight(p.x, p.z);
+                    if (p.y < map.waterLevel + 0.2f) continue;
+                    if (k == 0) AddBush(p, (float)(rng.NextDouble() * 360f), 0.78f + (float)rng.NextDouble() * 0.45f, map.id == "snow_mountains" ? 3 : (k % 3));
+                    else _grass.Add(new GrassInstance { pos = p, yaw = (float)(rng.NextDouble() * 360f), scale = 1.05f, phase = k, typeIdx = 3 });
+                }
+            }
+
+            // 4. Dense Natural Thickets (brambles, thorn shrubs, dense concealment bushes, young saplings)
+            int thicketBushes = map.id == "factory_desert" ? 160 : (map.id == "snow_mountains" ? 280 : (map.id == "destroyed_city" ? 240 : 620));
+            for (int i = 0; i < thicketBushes; i++)
+            {
+                float a = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                float r = Mathf.Sqrt((float)rng.NextDouble()) * (playR - 6f);
+                float bx = Mathf.Cos(a) * r, bz = Mathf.Sin(a) * r;
+                if (map.id == "destroyed_city" && Hypot(bx, bz) < 38f) continue;
+                float cluster = Mathf.PerlinNoise(bx * 0.036f + 77f, bz * 0.036f + 13f);
+                if (cluster < 0.28f) continue;
+
+                float by = world.SampleHeight(bx, bz);
+                if (by < map.waterLevel + 0.25f || 1f - world.SampleNormal(bx, bz).y > 0.34f) continue;
+                int bType = map.id == "snow_mountains" ? (rng.NextDouble() > 0.3 ? 3 : 1) : rng.Next(0, 4);
+                AddBush(new Vector3(bx, by, bz), (float)(rng.NextDouble() * 360f), 0.95f + (float)rng.NextDouble() * 0.82f, bType);
+            }
+
+            // 5. Dense Multi-Species Interactive Grass, Ferns, Wildflowers & Shoreline Reeds
+            int grassTarget = Mathf.Clamp(map.grassDensity, 14000, 36000);
+            for (int i = 0; i < grassTarget; i++)
+            {
+                float gx, gz;
+                if (map.id == "shooting_range")
+                {
+                    gx = (float)(rng.NextDouble() * 140f - 70f);
+                    gz = -820f + (float)rng.NextDouble() * 1100f;
+                }
+                else
+                {
+                    float a = (float)(rng.NextDouble() * Mathf.PI * 2f);
+                    float r = Mathf.Sqrt((float)rng.NextDouble()) * (playR + 4f);
+                    gx = Mathf.Cos(a) * r;
+                    gz = Mathf.Sin(a) * r;
+                }
+
+                float gy = world.SampleHeight(gx, gz);
+                if (gy < map.waterLevel - 0.15f) continue;
+                if (1f - world.SampleNormal(gx, gz).y > 0.36f) continue;
+
+                string surf = world.SampleSurface(gx, gz);
+                if (surf == "concrete" && rng.NextDouble() > 0.14) continue;
+                if (surf == "snow" && rng.NextDouble() > 0.26) continue;
+
+                float densityField = Mathf.PerlinNoise(gx * 0.042f + 101f, gz * 0.042f + 33f);
+                if (densityField < 0.18f) continue;
+
+                int typeIdx = 0;
+                if (gy <= map.waterLevel + 1.25f && map.waterLevel > -8f)
+                    typeIdx = 5; // tall cattail reeds along river & coast!
+                else if (surf == "forest_moss" || surf == "forest_dirt")
+                    typeIdx = rng.NextDouble() < 0.42 ? 3 : (rng.NextDouble() < 0.55 ? 0 : 1);
+                else if (map.id == "meadows")
+                    typeIdx = rng.NextDouble() < 0.24 ? 2 : (rng.NextDouble() < 0.65 ? 0 : 1);
+                else if (surf == "sand" || surf == "rubble" || surf == "dry_grass")
+                    typeIdx = rng.NextDouble() < 0.72 ? 1 : 0; // dry grass / marram reeds
+                else
+                    typeIdx = rng.NextDouble() < 0.52 ? 0 : 1;
+
+                float scale = (typeIdx == 5 ? 1.45f : 1.15f) + (float)rng.NextDouble() * 0.75f;
+                _grass.Add(new GrassInstance
+                {
+                    pos = new Vector3(gx, gy - 0.04f, gz),
+                    yaw = (float)(rng.NextDouble() * 360f),
+                    scale = scale,
+                    phase = (float)(rng.NextDouble() * 6.28f),
+                    typeIdx = typeIdx
+                });
+            }
+        }
+
+        private void AddBush(Vector3 pos, float yaw, float scale, int typeIdx)
+        {
+            _bushes.Add(new BushInstance
+            {
+                pos = pos,
+                yaw = yaw,
+                scale = scale,
+                radius = 1.25f * scale,
+                height = 1.48f * scale,
+                typeIdx = Mathf.Clamp(typeIdx, 0, 3)
+            });
+            _shades.Add(new CanopyShadeVolume { center = pos + Vector3.up * 0.8f, radius = 1.45f * scale, density = 0.58f });
+        }
+
+        private void PrepareBotanicalMeshesAndMaterials(MapDef map)
+        {
+            bool alpine = map.id == "snow_mountains";
+            bool arid = map.id == "factory_desert" || map.id == "coast_dunes";
+
+            _grassMeshes[0] = ProceduralMeshFactory.BuildGrassClump(4, 1.48f, 0.92f, 0.22f);
+            _grassMeshes[1] = ProceduralMeshFactory.BuildGrassClump(4, 1.42f, 0.98f, 0.24f);
+            _grassMeshes[2] = ProceduralMeshFactory.BuildGrassClump(4, 1.25f, 0.82f, 0.18f);
+            _grassMeshes[3] = ProceduralMeshFactory.BuildFernRosette(7, 1.42f, 0.68f, 0.64f);
+            _grassMeshes[4] = ProceduralMeshFactory.BuildFernRosette(6, 1.56f, 0.78f, 0.72f);
+            _grassMeshes[5] = ProceduralMeshFactory.BuildGrassClump(4, 1.05f, 1.75f, 0.22f);
+
+            _grassMats[0] = GameConfig.CreateFoliageMaterial("grass_tuft", alpine ? new Color(0.76f, 0.80f, 0.74f) : new Color(0.84f, 0.90f, 0.78f), 0.34f, 0.22f);
+            _grassMats[1] = GameConfig.CreateFoliageMaterial("dry_grass_tuft", arid ? new Color(0.92f, 0.88f, 0.76f) : new Color(0.88f, 0.84f, 0.72f), 0.34f, 0.18f);
+            _grassMats[2] = GameConfig.CreateFoliageMaterial("wildflower_tuft", new Color(0.94f, 0.94f, 0.88f), 0.34f, 0.24f);
+            _grassMats[3] = GameConfig.CreateFoliageMaterial("fern_cluster", new Color(0.78f, 0.86f, 0.72f), 0.34f, 0.26f);
+            _grassMats[4] = GameConfig.CreateFoliageMaterial("fern_broad", new Color(0.74f, 0.84f, 0.68f), 0.34f, 0.26f);
+            _grassMats[5] = GameConfig.CreateFoliageMaterial("reeds_tall", new Color(0.84f, 0.82f, 0.68f), 0.32f, 0.22f);
+
+            _bushMeshes[0] = ProceduralMeshFactory.BuildBushDome(7, 1.28f, 1.48f);
+            _bushMeshes[1] = ProceduralMeshFactory.BuildBushDome(7, 1.18f, 1.38f);
+            _bushMeshes[2] = ProceduralMeshFactory.BuildBushDome(7, 1.38f, 1.62f);
+            _bushMeshes[3] = ProceduralMeshFactory.BuildBushDome(6, 1.05f, 2.25f);
+
+            _bushMats[0] = GameConfig.CreateFoliageMaterial("bramble_bush", new Color(0.80f, 0.85f, 0.74f), 0.34f, 0.22f);
+            _bushMats[1] = GameConfig.CreateFoliageMaterial("thorn_shrub", new Color(0.82f, 0.80f, 0.70f), 0.34f, 0.20f);
+            _bushMats[2] = GameConfig.CreateFoliageMaterial("bush_foliage", new Color(0.80f, 0.88f, 0.74f), 0.34f, 0.24f);
+            _bushMats[3] = GameConfig.CreateFoliageMaterial("sapling_pine", alpine ? new Color(0.86f, 0.92f, 0.96f) : new Color(0.78f, 0.86f, 0.74f), 0.34f, 0.22f);
+        }
+
+        public void SpawnSmokeCanister(Vector3 pos, float duration = 22f)
+        {
+            var root = new GameObject("SpotterSmokeCanister");
+            root.transform.position = pos;
+            var ps = root.AddComponent<ParticleSystem>();
+            var m = ps.main;
+            m.maxParticles = 140;
+            m.startLifetime = new ParticleSystem.MinMaxCurve(4.2f, 6.2f);
+            m.startSpeed = new ParticleSystem.MinMaxCurve(0.8f, 2.1f);
+            m.startSize = new ParticleSystem.MinMaxCurve(3.6f, 7.2f);
+            m.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            m.startColor = new Color(0.88f, 0.90f, 0.89f, 0.72f);
+            var em = ps.emission; em.rateOverTime = 24f;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 2.4f;
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(new Color(0.88f, 0.90f, 0.89f), 0f), new GradientColorKey(new Color(0.76f, 0.78f, 0.79f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.78f, 0.18f), new GradientAlphaKey(0.65f, 0.75f), new GradientAlphaKey(0f, 1f) }
+            );
+            col.color = g;
+            var ren = ps.GetComponent<ParticleSystemRenderer>();
+            var mat = GameConfig.CloneTemplateMaterial("HDRP_Unlit_Smoke");
+            mat.SetTexture("_UnlitColorMap", GameConfig.LoadTexture("smoke_puff"));
+            mat.SetColor("_UnlitColor", Color.white);
+            ren.material = mat;
+
+            _smokeClouds.Add(new SmokeCloud { center = pos + Vector3.up * 2.2f, radius = 6.2f, remaining = duration, maxDuration = duration, root = root });
+            SpatialAudioManager.Instance?.Play3D("smoke_hiss", pos, 0.72f, 55f);
+        }
+
+        public void StampFootprint(Vector3 worldPos, float yawDeg, string surface, bool proneCrawl)
+        {
+            if (surface != "snow" && surface != "mud" && surface != "sand") return;
+            var fpGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(fpGo.GetComponent<Collider>());
+            fpGo.transform.SetParent(_staticFoliageRoot != null ? _staticFoliageRoot.transform : transform);
+            Vector3 normal = TerrainWorldBuilder.Instance != null ? TerrainWorldBuilder.Instance.SampleNormal(worldPos.x, worldPos.z) : Vector3.up;
+            fpGo.transform.position = worldPos + normal * 0.045f;
+            fpGo.transform.rotation = Quaternion.FromToRotation(Vector3.up, normal) * Quaternion.Euler(90f, yawDeg, 0f);
+            fpGo.transform.localScale = proneCrawl ? new Vector3(0.65f, 1.15f, 1f) : new Vector3(0.28f, 0.44f, 1f);
+
+            var mat = GameConfig.CloneTemplateMaterial("HDRP_Unlit_Smoke");
+            mat.SetTexture("_UnlitColorMap", GameConfig.LoadTexture("footprint_decal"));
+            Color tint = surface == "snow" ? new Color(0.45f, 0.52f, 0.62f, 0.65f) : new Color(0.18f, 0.14f, 0.11f, 0.58f);
+            mat.SetColor("_UnlitColor", tint);
+            fpGo.GetComponent<MeshRenderer>().sharedMaterial = mat;
+
+            _footprints.Add(new FootprintDecal { go = fpGo, mat = mat, age = 0f });
+            if (_footprints.Count > 180)
+            {
+                if (_footprints[0].go != null) Destroy(_footprints[0].go);
+                _footprints.RemoveAt(0);
+            }
+        }
+
+        // Returns soft movement drag multiplier (0.72..1.0) and triggers rustle/twig snap when brushing thickets!
+        public float SampleBrushInteraction(Vector3 pos, float moveSpeed, out float localFoliageDensity)
+        {
+            float drag = 1f;
+            float dens = 0f;
+            float now = Time.time;
+
+            for (int i = 0; i < _bushes.Count; i++)
+            {
+                var b = _bushes[i];
+                float dx = pos.x - b.pos.x, dz = pos.z - b.pos.z;
+                float d2 = dx * dx + dz * dz;
+                float r = b.radius * 1.15f;
+                if (d2 < r * r)
+                {
+                    float inside = 1f - Mathf.Sqrt(d2) / r;
+                    dens = Mathf.Max(dens, 0.52f + inside * 0.48f);
+                    drag = Mathf.Min(drag, Mathf.Lerp(0.92f, 0.72f, inside));
+
+                    if (moveSpeed > 0.35f)
+                    {
+                        b.shake = Mathf.Min(1f, b.shake + Time.deltaTime * (1.8f + moveSpeed * 0.55f));
+                        if (now - b.lastRustleTime > (moveSpeed > 2.2f ? 0.55f : 1.15f))
+                        {
+                            b.lastRustleTime = now;
+                            SpatialAudioManager.Instance?.Play3D("bush_rustle", b.pos, Mathf.Clamp(0.28f + moveSpeed * 0.12f, 0.2f, 0.75f), 42f, 0.15f);
+                            OnEnvironmentalEvent?.Invoke("bush_rustle", b.pos);
+                            if (Random.value < (moveSpeed > 2.4f ? 0.28f : 0.10f))
+                            {
+                                SpatialAudioManager.Instance?.Play3D("twig_snap", b.pos, 0.68f, 65f, 0.12f);
+                                OnEnvironmentalEvent?.Invoke("twig_snap", b.pos);
+                            }
+                        }
+                        _bushes[i] = b;
+                    }
+                }
+            }
+
+            // Grass & fern enclosure near sniper
+            int nearGrass = 0;
+            for (int i = 0; i < _grass.Count; i++)
+            {
+                Vector3 gp = _grass[i].pos;
+                float dx = pos.x - gp.x, dz = pos.z - gp.z;
+                if (dx * dx + dz * dz < 2.25f)
+                {
+                    nearGrass++;
+                    if (nearGrass >= 6) break;
+                }
+            }
+            dens = Mathf.Clamp01(Mathf.Max(dens, nearGrass * 0.13f));
+            localFoliageDensity = dens;
+            return drag;
+        }
+
+        // Optical LOS obstruction through thickets + billowing smoke canisters (0 = clear, 1 = completely blocked)
+        public float GetFoliageObstruction(Vector3 from, Vector3 to)
+        {
+            Vector3 seg = to - from;
+            float len = seg.magnitude;
+            if (len < 0.5f) return 0f;
+            Vector3 dir = seg / len;
+            float occ = 0f;
+
+            // Check dynamic smoke canisters first
+            for (int i = 0; i < _smokeClouds.Count; i++)
+            {
+                var sc = _smokeClouds[i];
+                if (sc.remaining <= 0f) continue;
+                float t = Mathf.Clamp(Vector3.Dot(sc.center - from, dir), 0f, len);
+                float d = (from + dir * t - sc.center).magnitude;
+                if (d < sc.radius)
+                {
+                    float fade = Mathf.Clamp01(sc.remaining / 4f);
+                    occ += (1f - d / sc.radius) * 1.35f * fade;
+                    if (occ >= 1f) return 1f;
+                }
+            }
+
+            // Check bushes & brambles along sightline
+            for (int i = 0; i < _bushes.Count; i++)
+            {
+                var b = _bushes[i];
+                Vector3 bc = b.pos + Vector3.up * (b.height * 0.5f);
+                float t = Mathf.Clamp(Vector3.Dot(bc - from, dir), 0f, len);
+                Vector3 closest = from + dir * t;
+                float dx = closest.x - bc.x, dz = closest.z - bc.z;
+                if (dx * dx + dz * dz < b.radius * b.radius && closest.y >= b.pos.y - 0.3f && closest.y <= b.pos.y + b.height + 0.4f)
+                {
+                    occ += 0.44f;
+                    if (occ >= 1f) return 1f;
+                }
+            }
+            return Mathf.Clamp01(occ);
+        }
+
+        public float GetShadeFactor(Vector3 pos)
+        {
+            float shade = 0f;
+            for (int i = 0; i < _shades.Count; i++)
+            {
+                var s = _shades[i];
+                float dx = pos.x - s.center.x, dz = pos.z - s.center.z;
+                float r2 = s.radius * s.radius;
+                if (dx * dx + dz * dz < r2)
+                {
+                    float f = (1f - Mathf.Sqrt(dx * dx + dz * dz) / s.radius) * s.density;
+                    if (f > shade) shade = f;
+                }
+            }
+            return Mathf.Clamp01(shade);
+        }
+
+        public int ActiveFlattenedGrassCount { get; private set; }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            float t = Time.time;
+
+            // Update smoke cloud lifetimes
+            for (int i = _smokeClouds.Count - 1; i >= 0; i--)
+            {
+                var sc = _smokeClouds[i];
+                sc.remaining -= dt;
+                if (sc.remaining <= 2.5f && sc.root != null)
+                {
+                    var ps = sc.root.GetComponent<ParticleSystem>();
+                    if (ps != null) { var em = ps.emission; em.rateOverTime = 0f; }
+                }
+                if (sc.remaining <= -5f)
+                {
+                    if (sc.root != null) Destroy(sc.root);
+                    _smokeClouds.RemoveAt(i);
+                }
+                else _smokeClouds[i] = sc;
+            }
+
+            // Fade snow/mud footprints over 60 seconds
+            for (int i = _footprints.Count - 1; i >= 0; i--)
+            {
+                var fp = _footprints[i];
+                fp.age += dt;
+                if (fp.age > 60f)
+                {
+                    if (fp.go != null) Destroy(fp.go);
+                    _footprints.RemoveAt(i);
+                }
+                else
+                {
+                    if (fp.age > 45f && fp.mat != null)
+                    {
+                        Color c = fp.mat.GetColor("_UnlitColor");
+                        c.a = Mathf.Lerp(0.6f, 0f, (fp.age - 45f) / 15f);
+                        fp.mat.SetColor("_UnlitColor", c);
+                    }
+                    _footprints[i] = fp;
+                }
+            }
+
+            if (_cullCam == null) _cullCam = Camera.main;
+            if (_cullCam == null) return;
+
+            Vector3 camPos = _cullCam.transform.position;
+            Vector3 camFwd = _cullCam.transform.forward;
+            float fovFactor = _cullCam.fieldOfView < 28f ? 1.85f : 1.0f; // extended draw distance when scoped!
+            float grassMaxDistSq = (118f * fovFactor) * (118f * fovFactor);
+            float bushMaxDistSq = (240f * fovFactor) * (240f * fovFactor);
+
+            Vector3 wind = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : new Vector3(2f, 0, 0.5f);
+            float windMag = Mathf.Clamp(wind.magnitude, 0.5f, 9f);
+            Vector2 windDir = windMag > 0.01f ? new Vector2(wind.x, wind.z) / windMag : Vector2.right;
+
+            for (int i = 0; i < 6; i++) _grassBatches[i].Clear();
+            for (int i = 0; i < 4; i++) _bushBatches[i].Clear();
+
+            int flattenedCount = 0;
+            float recoveryRate = dt / 22f; // 22-second realistic elastic trail recovery!
+
+            // Interactive grass update + spatial frustum culling
+            for (int i = 0; i < _grass.Count; i++)
+            {
+                var g = _grass[i];
+                bool modified = false;
+
+                // Elastic spring-back of flattened crawl tracks
+                if (g.flatten > 0f)
+                {
+                    g.flatten = Mathf.Max(0f, g.flatten - recoveryRate);
+                    modified = true;
+                }
+                if (g.bendAmount > 0f)
+                {
+                    g.bendAmount = Mathf.Max(0f, g.bendAmount - dt * 1.4f);
+                    modified = true;
+                }
+
+                // Real-time interaction with all 5 snipers
+                for (int s = 0; s < _snipers.Length; s++)
+                {
+                    if (!_snipers[s].active) continue;
+                    Vector3 sp = _snipers[s].position;
+                    float dx = g.pos.x - sp.x, dz = g.pos.z - sp.z;
+                    float d2 = dx * dx + dz * dz;
+                    float interactR = _snipers[s].stance == Stance.Prone ? 1.45f : 1.05f;
+                    if (d2 < interactR * interactR)
+                    {
+                        float d = Mathf.Sqrt(d2) + 0.001f;
+                        float push = 1f - d / interactR;
+                        g.bendDir = new Vector2(dx / d, dz / d);
+                        g.bendAmount = Mathf.Max(g.bendAmount, push);
+                        float targetFlat = _snipers[s].stance == Stance.Prone ? 0.88f : 0.42f;
+                        g.flatten = Mathf.Max(g.flatten, push * targetFlat);
+                        modified = true;
+                    }
+                }
+                if (modified) _grass[i] = g;
+                if (g.flatten > 0.15f) flattenedCount++;
+
+                // Frustum & distance cull
+                Vector3 toG = g.pos - camPos;
+                float dSq = toG.sqrMagnitude;
+                if (dSq > grassMaxDistSq) continue;
+                if (dSq > 36f && Vector3.Dot(toG, camFwd) < -4f) continue;
+
+                // Wind sway + sniper parting tilt + prone flattening squash
+                float gust = Mathf.Sin(t * (1.8f + windMag * 0.35f) + g.pos.x * 0.28f + g.pos.z * 0.22f + g.phase);
+                float tiltX = (windDir.y * gust * 4.5f * windMag) + g.bendDir.y * g.bendAmount * 52f;
+                float tiltZ = (-windDir.x * gust * 4.5f * windMag) - g.bendDir.x * g.bendAmount * 52f;
+
+                float yScale = g.scale * Mathf.Lerp(1f, 0.22f, g.flatten);
+                float xzScale = g.scale * Mathf.Lerp(1f, 1.24f, g.flatten);
+                Quaternion rot = Quaternion.Euler(tiltX, g.yaw, tiltZ);
+                _grassBatches[g.typeIdx].Add(Matrix4x4.TRS(g.pos, rot, new Vector3(xzScale, yScale, xzScale)));
+            }
+            ActiveFlattenedGrassCount = flattenedCount;
+
+            // Interactive bushes update + draw
+            for (int i = 0; i < _bushes.Count; i++)
+            {
+                var b = _bushes[i];
+                if (b.shake > 0f)
+                {
+                    b.shake = Mathf.Max(0f, b.shake - dt * 1.8f);
+                    _bushes[i] = b;
+                }
+
+                Vector3 toB = b.pos - camPos;
+                float dSq = toB.sqrMagnitude;
+                if (dSq > bushMaxDistSq) continue;
+                if (dSq > 49f && Vector3.Dot(toB, camFwd) < -6f) continue;
+
+                float windWave = Mathf.Sin(t * 1.6f + b.pos.x * 0.18f + b.pos.z * 0.14f) * windMag * 1.4f;
+                float shakeTilt = Mathf.Sin(t * 22f + i) * b.shake * 11f;
+                Quaternion rot = Quaternion.Euler(windWave + shakeTilt, b.yaw, -windWave * 0.7f + shakeTilt * 0.6f);
+                _bushBatches[b.typeIdx].Add(Matrix4x4.TRS(b.pos, rot, Vector3.one * b.scale));
+            }
+
+            // Issue GPU-instanced draw calls (1023 instances per batch)
+            for (int tIdx = 0; tIdx < 6; tIdx++)
+                DrawInstancedBatch(_grassMeshes[tIdx], _grassMats[tIdx], _grassBatches[tIdx], false);
+
+            for (int bIdx = 0; bIdx < 4; bIdx++)
+                DrawInstancedBatch(_bushMeshes[bIdx], _bushMats[bIdx], _bushBatches[bIdx], true);
+        }
+
+        private void DrawInstancedBatch(Mesh mesh, Material mat, List<Matrix4x4> list, bool castShadows)
+        {
+            if (mesh == null || mat == null || list.Count == 0) return;
+            var shadowMode = castShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            int offset = 0;
+            while (offset < list.Count)
+            {
+                int count = Mathf.Min(1023, list.Count - offset);
+                for (int k = 0; k < count; k++) _uploadBuffer[k] = list[offset + k];
+                Graphics.DrawMeshInstanced(mesh, 0, mat, _uploadBuffer, count, null, shadowMode, true, 0);
+                offset += count;
+            }
+        }
+    }
+}

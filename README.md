@@ -1,8 +1,44 @@
-# Ghillie Wars — Replica (v5 RTX-Style Realism, Ruins & Tactical Fun Overhaul)
+# Ghillie Wars — Replica (Native Unity 6 HDRP Edition + Web Reference)
 
-A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), **engineered for tense 5-player online hunts** with screen-space volumetric god rays, backlit foliage subsurface scattering (SSS), reflective animated rain puddles, ecological interactive vegetation, true bush & smoke line-of-sight blocking, **Destroyed City** ruins, `[3]` distraction stones, `[4]` smoke canisters, cinematic bullet cam, and multi-layer articulated ghillie camouflage.
+A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), now rebuilt as a **native Windows DirectX 12 Unity 6 HDRP (`6000.4.10f1`, HDRP 17) Edition** alongside the original browser/Three.js reference edition — **engineered for tense 5-player online hunts**.
 
 > *"Equip the environment. Hold still. Take the shot."*
+
+## Native Unity 6 HDRP Showcase (`144 FPS` on RTX 3060 Ti · DX12 · 0 Shader Errors)
+
+| Forest Ravine — HDRP Volumetric Morning God Rays & Tall Grass | Prone 5-Zone Woodland Ghillie Concealment & Flattened Grass |
+| :---: | :---: |
+| ![Unity HDRP Forest Morning](assets/screenshots/unity/01_forest_ravine_morning.png) | ![Unity HDRP Prone Ghillie](assets/screenshots/unity/02_forest_prone_ghillie_conceal.png) |
+
+| Destroyed City — Enterable Ruins, Truck Wrecks & LOS-Blocking Smoke | Snow Mountains — Mil-Dot Scope, Live Rangefinder & Snowfall |
+| :---: | :---: |
+| ![Unity HDRP Destroyed City Smoke](assets/screenshots/unity/03_destroyed_city_smoke.png) | ![Unity HDRP Snow Scope](assets/screenshots/unity/04_snow_mountains_scope.png) |
+
+| Outdoor 3D Ghillie & Rifle Customize Studio (5 Zones × 13 Camos) | Main Menu & 5-Player Online Lobby over Live HDRP Valley |
+| :---: | :---: |
+| ![Unity HDRP Customize Studio](assets/screenshots/unity/05_customize_studio_ghillie.png) | ![Unity HDRP Main Menu](assets/screenshots/unity/06_main_menu_lobby.png) |
+
+### Unity 6 HDRP Edition Highlights (`unity-game/`)
+- **Native HDRP 17 Rendering (DirectX 12):** Physically Based Sky, Volumetric Clouds, Volumetric Fog with directional god-ray scattering, GTAO (`ScreenSpaceAmbientOcclusion`), Contact Shadows, Screen-Space Reflections (water & rain), Temporal Anti-Aliasing, and ACES Filmic Tonemapping.
+- **1024×1024 PBR Assets & Native Unity Terrain (`scripts/generate-unity-assets.mjs`):** 56 deterministic 1024px textures (11 seamless Albedo + Normal + packed HDRP `MaskMap` [`R=Metallic, G=AO, B=Detail, A=Smoothness`] triplets + 19 alpha-cutout botanical/ghillie cards + `water_normals`, `smoke_puff`, `scope_vignette`, `footprint_decal`) and 31 spatial 44.1kHz WAVs.
+- **Interactive Ecological Foliage (`EcologicalFoliageSystem.cs`):** GPU-instanced multi-species grass, ferns, brambles, thorn shrubs, young pine saplings, cattail reeds, branching 11-tier pines & oaks, fallen logs, stumps, and rock-edge overgrowth. Up to **5 snipers** bend & flatten grass (recovering over ~22s), shake bushes with soft movement drag + rustle/twig snaps, stamp snow/mud footprints, and hide behind true optical LOS-blocking thickets and `[4]` Smoke Canisters.
+- **Multi-Layer 5-Zone Ghillie & Genuine Concealment:** Customize Head, Body, Hands, Legs & Feet across all **13 camo patterns** (`camoConfig.json`), camo-matched rifle foliage wraps, 4 sniper rifles (`M24 SWS`, `M40A3`, `VZ54`, `VSS Vintorez`), rain wetness, and multi-factor concealment (`ConcealmentSystem.cs`, capped fairly at `94%`, zero UAV/wallhacks).
+- **Complete Tactical Movement & Ballistics:** Stand, Crouch (`C`), Kneel (`X`), Prone (`Z`), slow/fast/directional crawl, Prone Roll (`Q/E`), Vault (`Space`), Climbable Ladders, auto `BIPOD`/`BRACED`, Freelook (`Alt`), Binoculars (`B`), variable zoom (`4x/8x/12x`), zeroing (`100m–1609m`), gravity bullet drop + quadratic drag + wind drift, breath inhale/exhale, `[3]` Distraction Stone, `[4]` LOS-blocking Smoke Canister, supersonic vapor wake & skippable slow-mo Bullet Cam.
+- **Native 5-Player Online Multiplayer (`UnityMultiplayerClient.cs`):** Direct C# `ClientWebSocket` speaking the exact protocol of `server/multiplayerServer.mjs` (`ws://localhost:3001/ws`) — rooms, server browser, room codes, ready status, 20Hz player sync, `env_event` relay, PvP hits, spectator mode, `Tab`/`F1` scoreboard, `Enter` chat, reconnect tokens, and post-round 3-map voting.
+- **8 Maps & 6 Modes + Fair Progression:** `Forest Ravine`, `Meadows`, `Snow Mountains`, `Factory Desert`, `Coast & Dunes`, `Destroyed City`, `Training Clearing`, and `1-Mile Shooting Range` across Battle Royale (Sniper Hunt), Team Snipers (2v3), Hide & Seek, Deathmatch, Target Hunt & Range — with persisted XP/levels, stats, achievements, 3 loadout presets & match history (zero pay-to-win).
+
+### Quick Start — Native Unity 6 HDRP Edition
+- **Play Solo (already built locally on `D:`):** Double-click **`play-unity.bat`** (runs `unity-game\Builds\GhillieWars.exe`).
+- **Host / Play 5-Player Online:** Double-click **`play-unity-5p.bat`** (starts `server/multiplayerServer.mjs` on `ws://localhost:3001/ws` and opens `GhillieWars.exe` — click **5P ONLINE LOBBY → CONNECT → CREATE 5P ROOM**).
+- **Rebuild from Unity 6 (`6000.4+`):**
+  ```bash
+  node scripts/generate-unity-assets.mjs   # Regenerate all 56 HDRP textures + copy 31 WAVs & configs
+  ```
+  Then open `unity-game/` in Unity 6 and click **Ghillie Wars → Build All (Import, Materials, Scene & Windows .exe)** (or headless CLI `-executeMethod GhillieWarsBuilder.BuildAll`).
+
+---
+
+## Web / Three.js Reference Edition (v5)
 
 ![Ghillie Wars Main Menu](assets/screenshots/main-menu.png)
 

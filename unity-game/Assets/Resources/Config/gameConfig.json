@@ -1,0 +1,98 @@
+{
+  "title": "Ghillie Wars",
+  "tagline": "Equip the environment. Hold still. Take the shot.",
+  "physics": {
+    "gravity": 9.81,
+    "airDrag": 0.00018,
+    "maxBulletLifetime": 6.0,
+    "bulletSubsteps": 3
+  },
+  "player": {
+    "maxHealth": 100,
+    "maxStamina": 100,
+    "maxBreath": 100,
+    "standHeight": 1.72,
+    "crouchHeight": 1.18,
+    "proneHeight": 0.42,
+    "standSpeed": 4.2,
+    "sprintSpeed": 6.6,
+    "crouchSpeed": 2.4,
+    "proneSpeed": 1.35,
+    "ladderSpeed": 2.6,
+    "ladderFastSpeed": 4.6,
+    "footstepHearRadius": 36,
+    "shotHearRadius": 220,
+    "suppressedShotHearRadius": 65,
+    "waterWaistDepth": 0.85,
+    "waterProneLimit": 0.34,
+    "breathDrainRate": 24,
+    "breathRegenRate": 16,
+    "staminaSprintDrain": 18,
+    "staminaRegenRate": 14
+  },
+  "matchDefaults": {
+    "battleRoyale": {
+      "prepDuration": 15,
+      "roundDuration": 270,
+      "maxPlayers": 5,
+      "botCount": 4,
+      "zoneStages": [
+        { "holdSeconds": 35, "shrinkSeconds": 32, "radiusFraction": 0.68, "damagePerSecond": 3 },
+        { "holdSeconds": 28, "shrinkSeconds": 30, "radiusFraction": 0.42, "damagePerSecond": 5 },
+        { "holdSeconds": 24, "shrinkSeconds": 28, "radiusFraction": 0.22, "damagePerSecond": 8 },
+        { "holdSeconds": 18, "shrinkSeconds": 24, "radiusFraction": 0.08, "damagePerSecond": 14 }
+      ]
+    },
+    "deathmatch": {
+      "duration": 420,
+      "scoreLimit": 12,
+      "botCount": 4,
+      "respawnDelay": 3.0,
+      "uavEnabled": false,
+      "uavIntervalSeconds": 50,
+      "uavDurationSeconds": 5.5
+    },
+    "tdm": {
+      "duration": 480,
+      "scoreLimit": 15,
+      "teamSize": 3,
+      "respawnDelay": 3.5
+    },
+    "ctf": {
+      "duration": 480,
+      "scoreLimit": 3,
+      "teamSize": 3,
+      "respawnDelay": 3.5
+    }
+  },
+  "xp": {
+    "killBase": 100,
+    "headshotBonus": 50,
+    "longRangeBonusPer100m": 25,
+    "winBonus": 300,
+    "flagCaptureBonus": 200,
+    "trinketBonus": 150,
+    "tutorialComplete": 250,
+    "cleanSweepBonus": 400,
+    "xpPerLevel": 500
+  },
+  "achievements": [
+    { "id": "first_kill", "name": "First Kill Cartridge", "desc": "Eliminate an opposing sniper.", "xp": 100 },
+    { "id": "last_standing", "name": "Last One Standing Tag", "desc": "Win a 5-Player Battle Royale round.", "xp": 250 },
+    { "id": "shot_500m", "name": "500 m Compass", "desc": "Land an elimination from 500m or farther.", "xp": 300 },
+    { "id": "shot_1000m", "name": "1,000 m Feather", "desc": "Land a hit from 1,000m or farther.", "xp": 500 },
+    { "id": "ghost_95", "name": "Invisible Man", "desc": "Reach 92%+ concealment in the field.", "xp": 150 },
+    { "id": "headshot_3", "name": "Steady Breathing", "desc": "Score 3 headshot eliminations.", "xp": 200 },
+    { "id": "clean_sweep", "name": "Clean Sweep", "desc": "Hit all 11 Shooting Range targets (100m–1 Mile).", "xp": 400 },
+    { "id": "tutorial_grad", "name": "Learn the Hunt", "desc": "Complete the interactive tutorial.", "xp": 150 },
+    { "id": "trinket_forest", "name": "Mossy Token", "desc": "Discover a hidden trinket in Forest Ravine.", "xp": 120 },
+    { "id": "trinket_meadows", "name": "Golden Acorn", "desc": "Discover a hidden trinket in Meadows.", "xp": 120 },
+    { "id": "trinket_snow", "name": "Lost Mitten", "desc": "Discover a hidden trinket in Snow Mountains.", "xp": 120 },
+    { "id": "trinket_factory", "name": "Rust Bucket", "desc": "Discover a hidden trinket in Factory Desert.", "xp": 120 },
+    { "id": "trinket_coast", "name": "Salt Compass", "desc": "Discover a hidden trinket in Coast & Dunes.", "xp": 120 },
+    { "id": "trinket_city", "name": "Broken Watch", "desc": "Discover a hidden trinket in Destroyed City.", "xp": 120 },
+    { "id": "dm_winner", "name": "UAV Evader", "desc": "Win a Deathmatch round.", "xp": 200 },
+    { "id": "ctf_cap", "name": "Flag Runner", "desc": "Capture the enemy flag in CTF.", "xp": 200 },
+    { "id": "linked_cartridges", "name": "Linked Cartridges", "desc": "Reach Career Level 5.", "xp": 200 }
+  ]
+}

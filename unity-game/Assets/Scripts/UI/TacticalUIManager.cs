@@ -1,0 +1,681 @@
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+
+namespace GhillieWars
+{
+    public class TacticalUIManager : MonoBehaviour
+    {
+        private GameBootstrap _game;
+        private Texture2D _whiteTex;
+        private Texture2D _panelBgTex;
+        private Texture2D _cardBgTex;
+        private Texture2D _accentTex;
+        private Texture2D _scopeVignette;
+
+        private GUIStyle _titleStyle, _h2Style, _bodyStyle, _smallStyle, _btnStyle, _btnActiveStyle, _hudBoldStyle, _centerHudStyle;
+        private bool _stylesBuilt;
+
+        private int _menuTab; // 0=Deploy, 1=5P Online, 2=Profile & Stats
+        private string _joinCodeInput = "";
+        private string _serverUrlInput = "ws://localhost:3001/ws";
+        private string _chatInput = "";
+        private bool _chatOpen;
+        private string _selectedZone = "body";
+
+        public void Bind(GameBootstrap game)
+        {
+            _game = game;
+            _whiteTex = MakeSolid(Color.white);
+            _panelBgTex = MakeSolid(new Color(0.055f, 0.068f, 0.058f, 0.90f));
+            _cardBgTex = MakeSolid(new Color(0.10f, 0.125f, 0.105f, 0.92f));
+            _accentTex = MakeSolid(new Color(0.42f, 0.56f, 0.26f, 0.96f));
+            _scopeVignette = GameConfig.LoadTexture("scope_vignette");
+        }
+
+        private static Texture2D MakeSolid(Color c)
+        {
+            var t = new Texture2D(2, 2);
+            t.SetPixels(new[] { c, c, c, c });
+            t.Apply();
+            return t;
+        }
+
+        private void EnsureStyles()
+        {
+            if (_stylesBuilt) return;
+            _stylesBuilt = true;
+
+            _titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, normal = { textColor = new Color(0.92f, 0.95f, 0.86f) } };
+            _h2Style = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold, normal = { textColor = new Color(0.76f, 0.88f, 0.62f) } };
+            _bodyStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = true, normal = { textColor = new Color(0.88f, 0.90f, 0.86f) } };
+            _smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 11, normal = { textColor = new Color(0.72f, 0.76f, 0.70f) } };
+            _hudBoldStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, normal = { textColor = new Color(0.94f, 0.96f, 0.90f) } };
+            _centerHudStyle = new GUIStyle(_hudBoldStyle) { alignment = TextAnchor.MiddleCenter };
+
+            _btnStyle = new GUIStyle(GUI.skin.button)
+            {
+                fontSize = 13, fontStyle = FontStyle.Bold,
+                normal = { background = _cardBgTex, textColor = new Color(0.90f, 0.93f, 0.86f) },
+                hover = { background = _accentTex, textColor = Color.white },
+                active = { background = _accentTex, textColor = Color.white }
+            };
+            _btnActiveStyle = new GUIStyle(_btnStyle)
+            {
+                normal = { background = _accentTex, textColor = Color.white }
+            };
+        }
+
+        private void Update()
+        {
+            if (_game == null) return;
+            if (_game.CurrentScreen == AppScreen.Playing && Input.GetKeyDown(KeyCode.Return))
+            {
+                if (_chatOpen)
+                {
+                    if (!string.IsNullOrWhiteSpace(_chatInput))
+                    {
+                        UnityMultiplayerClient.Instance?.SendChat(_chatInput);
+                        _game.PushKillFeed($"[{GameConfig.Profile.callsign}] {_chatInput}", new Color(0.75f, 0.92f, 1f));
+                    }
+                    _chatInput = "";
+                    _chatOpen = false;
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                    if (_game.LocalPlayer != null) _game.LocalPlayer.InputEnabled = true;
+                }
+                else
+                {
+                    _chatOpen = true;
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                    if (_game.LocalPlayer != null) _game.LocalPlayer.InputEnabled = false;
+                }
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (_game == null) return;
+            EnsureStyles();
+
+            switch (_game.CurrentScreen)
+            {
+                case AppScreen.MainMenu: DrawMainMenu(); break;
+                case AppScreen.Customize: DrawCustomizeUI(); break;
+                case AppScreen.Playing: DrawPlayingHUD(); break;
+                case AppScreen.Pause: DrawPlayingHUD(); DrawPauseOverlay(); break;
+                case AppScreen.MatchOver: DrawPlayingHUD(); DrawMatchOverOverlay(); break;
+            }
+        }
+
+        private void DrawMainMenu()
+        {
+            float w = Screen.width, h = Screen.height;
+            float panelW = Mathf.Min(540f, w * 0.44f);
+            Rect panel = new Rect(28f, 24f, panelW, h - 48f);
+            GUI.DrawTexture(panel, _panelBgTex);
+            DrawBorder(panel, new Color(0.45f, 0.56f, 0.34f, 0.65f));
+
+            GUILayout.BeginArea(new Rect(panel.x + 18f, panel.y + 16f, panel.width - 36f, panel.height - 32f));
+            GUILayout.Label("GHILLIE WARS", _titleStyle);
+            GUILayout.Label("UNITY 6 HDRP EDITION  ·  5-PLAYER TACTICAL SNIPER SIMULATION", _smallStyle);
+            GUILayout.Space(10);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("SOLO / MATCH", _menuTab == 0 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 0;
+            if (GUILayout.Button("5P ONLINE LOBBY", _menuTab == 1 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 1;
+            if (GUILayout.Button("GHILLIE STUDIO", _btnStyle, GUILayout.Height(30))) _game.OpenCustomizeStudio();
+            if (GUILayout.Button("STATS", _menuTab == 2 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 2;
+            GUILayout.EndHorizontal();
+            GUILayout.Space(12);
+
+            if (_menuTab == 0) DrawDeployTab();
+            else if (_menuTab == 1) DrawOnlineLobbyTab();
+            else DrawStatsTab();
+
+            GUILayout.FlexibleSpace();
+            GUILayout.Label("Controls: WASD Move · C Crouch · X Kneel · Z Prone · Q/E Roll · Space Vault · RMB Scope · V/Scroll Zoom · [/] Zero · Shift Breath · 3 Stone · 4 Smoke · N NVG · F5 3rd-Person", _smallStyle);
+            GUILayout.EndArea();
+
+            // Live Loadout Badge top-right
+            var slot = GameConfig.ActiveLoadout;
+            Rect badge = new Rect(w - 300f, 24f, 272f, 96f);
+            GUI.DrawTexture(badge, _panelBgTex);
+            DrawBorder(badge, new Color(0.45f, 0.56f, 0.34f, 0.55f));
+            GUILayout.BeginArea(new Rect(badge.x + 12f, badge.y + 10f, badge.width - 24f, badge.height - 20f));
+            GUILayout.Label($"{GameConfig.Profile.callsign}  ·  LVL {GameConfig.Profile.level}", _h2Style);
+            GUILayout.Label($"Loadout: {slot.name} ({GameConfig.GetRifle(slot.rifleId).name})", _smallStyle);
+            GUILayout.Label($"Ghillie: {GameConfig.GetCamo(slot.camo.head).shortName} / {GameConfig.GetCamo(slot.camo.body).shortName} / {GameConfig.GetCamo(slot.camo.legs).shortName}", _smallStyle);
+            GUILayout.EndArea();
+        }
+
+        private void DrawDeployTab()
+        {
+            GUILayout.Label("MAP SELECTION", _h2Style);
+            int perRow = 2;
+            for (int i = 0; i < GameConfig.Maps.Count; i += perRow)
+            {
+                GUILayout.BeginHorizontal();
+                for (int j = 0; j < perRow && i + j < GameConfig.Maps.Count; j++)
+                {
+                    var m = GameConfig.Maps[i + j];
+                    bool sel = _game.SelectedMapId == m.id;
+                    if (GUILayout.Button(m.name, sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(28)))
+                    {
+                        _game.SelectedMapId = m.id;
+                        _game.PreviewMenuBackdrop(m.id);
+                    }
+                }
+                GUILayout.EndHorizontal();
+            }
+            var curMap = GameConfig.GetMap(_game.SelectedMapId);
+            GUILayout.Label(curMap.subtitle, _smallStyle);
+            GUILayout.Space(8);
+
+            GUILayout.Label("GAME MODE", _h2Style);
+            GameModeType[] modes = { GameModeType.BattleRoyale, GameModeType.TeamSnipers, GameModeType.HideSeek, GameModeType.Deathmatch, GameModeType.TargetHunt, GameModeType.ShootingRange };
+            string[] modeNames = { "Sniper Hunt (BR 1-Life)", "Team Snipers (2v3)", "Hide & Seek", "Deathmatch", "Target Hunt", "1-Mile Range" };
+            for (int i = 0; i < modes.Length; i += 2)
+            {
+                GUILayout.BeginHorizontal();
+                for (int j = 0; j < 2 && i + j < modes.Length; j++)
+                {
+                    bool sel = _game.SelectedMode == modes[i + j];
+                    if (GUILayout.Button(modeNames[i + j], sel ? _btnActiveStyle : _btnStyle, GUILayout.Height(26)))
+                    {
+                        _game.SelectedMode = modes[i + j];
+                        if (modes[i + j] == GameModeType.ShootingRange) _game.SelectedMapId = "shooting_range";
+                    }
+                }
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.Space(8);
+
+            GUILayout.Label("TIME OF DAY & WEATHER", _h2Style);
+            GUILayout.BeginHorizontal();
+            foreach (TimeOfDayType t in System.Enum.GetValues(typeof(TimeOfDayType)))
+            {
+                if (GUILayout.Button(t.ToString(), _game.SelectedTime == t ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                {
+                    _game.SelectedTime = t;
+                    _game.PreviewMenuBackdrop(_game.SelectedMapId);
+                }
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            foreach (WeatherType wt in System.Enum.GetValues(typeof(WeatherType)))
+            {
+                if (GUILayout.Button(wt.ToString(), _game.SelectedWeather == wt ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                {
+                    _game.SelectedWeather = wt;
+                    _game.PreviewMenuBackdrop(_game.SelectedMapId);
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(14);
+            if (GUILayout.Button("DEPLOY INTO MATCH (5 SNIPERS)", _btnActiveStyle, GUILayout.Height(40)))
+            {
+                _game.StartSoloMatch();
+            }
+        }
+
+        private void DrawOnlineLobbyTab()
+        {
+            var mp = UnityMultiplayerClient.Instance;
+            GUILayout.Label($"5-PLAYER ONLINE MULTIPLAYER  ({mp?.StatusText ?? "Offline"})", _h2Style);
+            GUILayout.BeginHorizontal();
+            _serverUrlInput = GUILayout.TextField(_serverUrlInput, GUILayout.Height(26));
+            if (GUILayout.Button(mp != null && mp.IsConnected ? "REFRESH" : "CONNECT", _btnActiveStyle, GUILayout.Width(95), GUILayout.Height(26)))
+            {
+                if (mp != null && mp.IsConnected) mp.RequestRoomList();
+                else mp?.Connect(_serverUrlInput);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(6);
+
+            if (mp != null && mp.IsConnected)
+            {
+                if (string.IsNullOrEmpty(mp.RoomCode))
+                {
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button("CREATE 5P ROOM", _btnActiveStyle, GUILayout.Height(30)))
+                        mp.CreateRoom(GameConfig.Profile.callsign, _game.SelectedMapId, _game.SelectedMode, _game.SelectedTime, _game.SelectedWeather, 5, true);
+                    _joinCodeInput = GUILayout.TextField(_joinCodeInput, 8, GUILayout.Width(96), GUILayout.Height(30));
+                    if (GUILayout.Button("JOIN CODE", _btnStyle, GUILayout.Width(95), GUILayout.Height(30)))
+                        mp.JoinRoom(_joinCodeInput, GameConfig.Profile.callsign);
+                    GUILayout.EndHorizontal();
+
+                    GUILayout.Space(8);
+                    GUILayout.Label($"SERVER BROWSER ({mp.AvailableRooms.Count} rooms)", _h2Style);
+                    foreach (var r in mp.AvailableRooms)
+                    {
+                        string code = r.Value<string>("code");
+                        string rName = r.Value<string>("name");
+                        int pc = r.Value<int>("playerCount");
+                        int maxP = r.Value<int>("maxPlayers");
+                        GUILayout.BeginHorizontal();
+                        GUILayout.Label($"{rName} [{code}]  {pc}/{maxP}  ({r.Value<string>("mapId")})", _bodyStyle);
+                        if (GUILayout.Button("JOIN", _btnStyle, GUILayout.Width(64))) mp.JoinRoom(code, GameConfig.Profile.callsign);
+                        GUILayout.EndHorizontal();
+                    }
+                }
+                else
+                {
+                    GUILayout.Label($"ROOM CODE: {mp.RoomCode}  ·  {(mp.IsHost ? "YOU ARE HOST" : "SQUAD MEMBER")}", _h2Style);
+                    foreach (var p in mp.Roster)
+                    {
+                        string tag = p.isHost ? "[HOST] " : "";
+                        string st = p.ready ? "READY" : "WAITING";
+                        GUILayout.Label($"  {tag}{p.name}  —  {st}  (K:{p.kills} D:{p.deaths})", _bodyStyle);
+                    }
+                    GUILayout.Space(8);
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button("TOGGLE READY", _btnStyle, GUILayout.Height(30))) mp.SetReady(true);
+                    if (mp.IsHost && GUILayout.Button("START 5P MATCH", _btnActiveStyle, GUILayout.Height(30))) mp.StartMatch();
+                    if (GUILayout.Button("LEAVE", _btnStyle, GUILayout.Width(72), GUILayout.Height(30))) mp.LeaveRoom();
+                    GUILayout.EndHorizontal();
+                }
+            }
+            else
+            {
+                GUILayout.Label("Start the included 5-player server via host-5p.bat (ws://localhost:3001/ws), then click CONNECT.", _smallStyle);
+            }
+        }
+
+        private void DrawStatsTab()
+        {
+            var p = GameConfig.Profile;
+            GUILayout.Label("CAREER DOSSIER (FAIR PROGRESSION · ZERO PAY-TO-WIN)", _h2Style);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Callsign:", _bodyStyle, GUILayout.Width(70));
+            p.callsign = GUILayout.TextField(p.callsign, 18, GUILayout.Width(180));
+            if (GUILayout.Button("SAVE", _btnStyle, GUILayout.Width(64))) GameConfig.SaveProfile();
+            GUILayout.EndHorizontal();
+
+            float hsRate = p.totalKills > 0 ? (100f * p.totalHeadshots / p.totalKills) : 0f;
+            float avgDist = p.totalKills > 0 ? (p.sumKillDistance / p.totalKills) : 0f;
+            float winRate = p.matchesPlayed > 0 ? (100f * p.wins / p.matchesPlayed) : 0f;
+
+            GUILayout.Label($"Level {p.level}  ({p.xp} XP)", _bodyStyle);
+            GUILayout.Label($"Eliminations: {p.totalKills}   |   Headshot Rate: {hsRate:F0}%   |   Longest Kill: {p.longestKill:F0}m", _bodyStyle);
+            GUILayout.Label($"Avg Kill Distance: {avgDist:F0}m   |   Win Rate: {winRate:F0}% ({p.wins}/{p.matchesPlayed})", _bodyStyle);
+
+            GUILayout.Space(8);
+            GUILayout.Label($"ACHIEVEMENTS ({p.unlockedAchievements.Count})", _h2Style);
+            if (p.unlockedAchievements.Count == 0) GUILayout.Label("No ribbons unlocked yet — score a headshot or 180m+ kill!", _smallStyle);
+            else foreach (var a in p.unlockedAchievements) GUILayout.Label($"  ★ {a}", _smallStyle);
+
+            GUILayout.Space(8);
+            GUILayout.Label("RECENT MATCH HISTORY", _h2Style);
+            int show = Mathf.Min(5, p.history.Count);
+            for (int i = 0; i < show; i++)
+            {
+                var h = p.history[i];
+                GUILayout.Label($"  {h.date} · {h.mapId} · {(h.victory ? "WIN" : "LOSS")} · {h.kills}K/{h.deaths}D · Max {h.longestShot:F0}m", _smallStyle);
+            }
+        }
+
+        private void DrawCustomizeUI()
+        {
+            float w = Screen.width, h = Screen.height;
+            Rect panel = new Rect(20f, 20f, Mathf.Min(420f, w * 0.36f), h - 40f);
+            GUI.DrawTexture(panel, _panelBgTex);
+            DrawBorder(panel, new Color(0.45f, 0.56f, 0.34f, 0.65f));
+
+            var slot = GameConfig.ActiveLoadout;
+            GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 14f, panel.width - 28f, panel.height - 28f));
+            GUILayout.Label("GHILLIE & RIFLE STUDIO", _titleStyle);
+            GUILayout.Label("Drag right side to orbit 360°  ·  5-Zone Layered Camouflage", _smallStyle);
+            GUILayout.Space(8);
+
+            // 3 Loadout Presets
+            GUILayout.Label("LOADOUT PRESETS", _h2Style);
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < GameConfig.Profile.slots.Count; i++)
+            {
+                if (GUILayout.Button(GameConfig.Profile.slots[i].name, GameConfig.Profile.activeSlot == i ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                {
+                    GameConfig.Profile.activeSlot = i;
+                    GameConfig.SaveProfile();
+                    _game.RefreshCustomizeStudio();
+                }
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(8);
+
+            // 5 Body Zones
+            GUILayout.Label("1. SELECT GHILLIE ZONE", _h2Style);
+            GUILayout.BeginHorizontal();
+            string[] zones = { "head", "body", "hands", "legs", "feet" };
+            foreach (var z in zones)
+            {
+                if (GUILayout.Button(z.ToUpperInvariant(), _selectedZone == z ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                    _selectedZone = z;
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(6);
+
+            // All 13 Camo Presets
+            GUILayout.Label($"2. MATERIAL FOR {_selectedZone.ToUpperInvariant()} (13 NATURAL & URBAN PATTERNS)", _h2Style);
+            for (int i = 0; i < GameConfig.CamoPresets.Count; i += 3)
+            {
+                GUILayout.BeginHorizontal();
+                for (int j = 0; j < 3 && i + j < GameConfig.CamoPresets.Count; j++)
+                {
+                    var cp = GameConfig.CamoPresets[i + j];
+                    bool cur = slot.camo.GetZone(_selectedZone) == cp.id;
+                    if (GUILayout.Button(cp.shortName, cur ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                    {
+                        slot.camo.SetZone(_selectedZone, cp.id);
+                        GameConfig.SaveProfile();
+                        _game.RefreshCustomizeStudio();
+                    }
+                }
+                GUILayout.EndHorizontal();
+            }
+            if (GUILayout.Button("APPLY TO ALL 5 ZONES", _btnStyle, GUILayout.Height(24)))
+            {
+                string pId = slot.camo.GetZone(_selectedZone);
+                foreach (var z in zones) slot.camo.SetZone(z, pId);
+                GameConfig.SaveProfile();
+                _game.RefreshCustomizeStudio();
+            }
+
+            GUILayout.Space(8);
+            GUILayout.Label("3. SNIPER RIFLE & ATTACHMENTS", _h2Style);
+            GUILayout.BeginHorizontal();
+            foreach (var r in GameConfig.Rifles)
+            {
+                if (GUILayout.Button(r.name, slot.rifleId == r.id ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+                {
+                    slot.rifleId = r.id;
+                    GameConfig.SaveProfile();
+                    _game.RefreshCustomizeStudio();
+                }
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(slot.foliageWrap ? "Wrap: ON" : "Wrap: OFF", slot.foliageWrap ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+            {
+                slot.foliageWrap = !slot.foliageWrap; GameConfig.SaveProfile(); _game.RefreshCustomizeStudio();
+            }
+            if (GUILayout.Button(slot.suppressor ? "Suppressor: ON" : "Suppressor: OFF", slot.suppressor ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+            {
+                slot.suppressor = !slot.suppressor; GameConfig.SaveProfile(); _game.RefreshCustomizeStudio();
+            }
+            if (GUILayout.Button(slot.bipod ? "Bipod: ON" : "Bipod: OFF", slot.bipod ? _btnActiveStyle : _btnStyle, GUILayout.Height(24)))
+            {
+                slot.bipod = !slot.bipod; GameConfig.SaveProfile(); _game.RefreshCustomizeStudio();
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("BACK TO MENU", _btnActiveStyle, GUILayout.Height(36))) _game.CloseCustomizeStudio();
+            GUILayout.EndArea();
+        }
+
+        private void DrawPlayingHUD()
+        {
+            var p = _game.LocalPlayer;
+            if (p == null) return;
+            float w = Screen.width, h = Screen.height;
+
+            // 1. Optical Mil-Dot Scope or Binoculars overlay
+            if (p.IsScoped) DrawScopeOverlay(w, h, p);
+            else if (p.IsBinoculars) DrawBinocularsOverlay(w, h, p);
+            else if (p.IsAlive && !p.IsThirdPerson)
+            {
+                // Minimal subtle hip center dot (no huge arcade crosshair)
+                GUI.color = new Color(1f, 1f, 1f, 0.35f);
+                GUI.DrawTexture(new Rect(w * 0.5f - 1.5f, h * 0.5f - 1.5f, 3f, 3f), _whiteTex);
+                GUI.color = Color.white;
+            }
+
+            // 2. Top Tactical Compass + Acoustic Direction Arc
+            DrawCompass(w, p);
+
+            // 3. Top-right Match Status (Alive snipers, Zone timer, Kill Feed)
+            Rect statusRect = new Rect(w - 255f, 14f, 240f, 54f);
+            GUI.DrawTexture(statusRect, _panelBgTex);
+            GUILayout.BeginArea(new Rect(statusRect.x + 10f, statusRect.y + 6f, statusRect.width - 20f, 44f));
+            GUILayout.Label($"ALIVE: {_game.AliveCount}/5   ·   KILLS: {_game.LocalKills}", _hudBoldStyle);
+            string zStr = _game.SelectedMode == GameModeType.BattleRoyale
+                ? $"ZONE RADIUS: {_game.ZoneRadius:F0}m   ·   {_game.MatchTimeLeft:F0}s"
+                : $"{_game.SelectedMode}   ·   {_game.MatchTimeLeft:F0}s";
+            GUILayout.Label(zStr, _smallStyle);
+            GUILayout.EndArea();
+
+            float kfY = 76f;
+            foreach (var kf in _game.KillFeed)
+            {
+                Rect kr = new Rect(w - 320f, kfY, 305f, 22f);
+                GUI.DrawTexture(kr, _panelBgTex);
+                GUI.color = kf.color;
+                GUI.Label(new Rect(kr.x + 8f, kr.y + 2f, kr.width - 16f, 20f), kf.text, _smallStyle);
+                GUI.color = Color.white;
+                kfY += 24f;
+            }
+
+            // 4. Tactical Kill Ribbon Banner (center top)
+            if (!string.IsNullOrEmpty(_game.ActiveRibbonText))
+            {
+                Rect rr = new Rect(w * 0.5f - 190f, 64f, 380f, 34f);
+                GUI.DrawTexture(rr, _accentTex);
+                GUI.Label(rr, _game.ActiveRibbonText, _centerHudStyle);
+            }
+
+            // 5. Bottom-Left: Stance, Bipod/Braced, Own Concealment, Health, Stamina, Breath
+            Rect bl = new Rect(16f, h - 134f, 262f, 118f);
+            GUI.DrawTexture(bl, _panelBgTex);
+            DrawBorder(bl, new Color(0.42f, 0.52f, 0.34f, 0.5f));
+            var c = p.Concealment;
+            string stabTag = p.IsBipodDeployed ? " [BIPOD]" : (p.IsWeaponBraced ? " [BRACED]" : "");
+            GUI.Label(new Rect(bl.x + 10f, bl.y + 8f, 240f, 22f), $"{p.CurrentStance.ToString().ToUpperInvariant()}{stabTag}  ·  {c.surface.ToUpperInvariant()}", _hudBoldStyle);
+
+            Color concCol = c.total >= 0.72f ? new Color(0.45f, 0.85f, 0.42f) : (c.total >= 0.44f ? new Color(0.92f, 0.78f, 0.34f) : new Color(0.92f, 0.36f, 0.28f));
+            DrawBar(new Rect(bl.x + 10f, bl.y + 34f, 242f, 14f), c.total, concCol, $"CONCEALMENT {Mathf.RoundToInt(c.total * 100f)}% ({c.stateLabel})");
+            DrawBar(new Rect(bl.x + 10f, bl.y + 54f, 242f, 14f), p.Health / 100f, new Color(0.76f, 0.28f, 0.24f), $"HEALTH {Mathf.CeilToInt(p.Health)}");
+            DrawBar(new Rect(bl.x + 10f, bl.y + 74f, 242f, 14f), p.Stamina / 100f, new Color(0.42f, 0.68f, 0.42f), $"STAMINA {Mathf.RoundToInt(p.Stamina)}%");
+            DrawBar(new Rect(bl.x + 10f, bl.y + 94f, 242f, 14f), p.Breath / 100f, new Color(0.46f, 0.74f, 0.90f), p.IsHoldingBreath ? "HOLDING BREATH" : "BREATH");
+
+            // 6. Bottom-Right: Weapon, Ammo, Zeroing, Wind, Tactical Tools
+            Rect br = new Rect(w - 278f, h - 118f, 262f, 102f);
+            GUI.DrawTexture(br, _panelBgTex);
+            DrawBorder(br, new Color(0.42f, 0.52f, 0.34f, 0.5f));
+            var rDef = p.CharacterRig?.Rifle?.Def;
+            Vector3 wind = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : Vector3.zero;
+            GUI.Label(new Rect(br.x + 10f, br.y + 8f, 242f, 22f), $"{rDef?.name ?? "M24 SWS"}   {p.AmmoInMag} / {p.ReserveAmmo}", _hudBoldStyle);
+            GUI.Label(new Rect(br.x + 10f, br.y + 32f, 242f, 20f), $"ZERO: {p.ZeroDistance:F0}m   ·   ZOOM: {p.ScopeZoom:F0}x   ·   WIND: {wind.magnitude:F1} m/s", _smallStyle);
+            GUI.Label(new Rect(br.x + 10f, br.y + 54f, 242f, 20f), $"[3] STONE ({p.StonesLeft})   ·   [4] SMOKE ({p.SmokeLeft})   ·   [N] NVG", _smallStyle);
+            if (!p.IsAlive)
+                GUI.Label(new Rect(br.x + 10f, br.y + 76f, 242f, 20f), "SPECTATOR MODE — WAITING FOR ROUND END", _smallStyle);
+            else if (BallisticsSystem.Instance != null && BallisticsSystem.Instance.BulletCamActive)
+                GUI.Label(new Rect(w * 0.5f - 120f, h - 48f, 240f, 24f), "BULLET CAM — [SPACE] SKIP", _centerHudStyle);
+
+            // 7. Scoreboard [Tab / F1]
+            if (Input.GetKey(KeyCode.Tab) || Input.GetKey(KeyCode.F1)) DrawScoreboard(w, h);
+
+            // 8. Chat box [Enter]
+            if (_chatOpen)
+            {
+                Rect cr = new Rect(16f, h - 178f, 340f, 32f);
+                GUI.DrawTexture(cr, _panelBgTex);
+                GUI.SetNextControlName("ChatField");
+                _chatInput = GUI.TextField(new Rect(cr.x + 6f, cr.y + 4f, cr.width - 12f, 24f), _chatInput, 120);
+                GUI.FocusControl("ChatField");
+            }
+        }
+
+        private void DrawScopeOverlay(float w, float h, PlayerSniperController p)
+        {
+            // Dark optical housing outside circle + soft scope vignette
+            if (_scopeVignette != null) GUI.DrawTexture(new Rect(0, 0, w, h), _scopeVignette);
+
+            float cx = w * 0.5f, cy = h * 0.5f;
+            float r = Mathf.Min(w, h) * 0.44f;
+
+            // Fine tactical Mil-Dot reticle
+            GUI.color = new Color(0.05f, 0.06f, 0.05f, 0.88f);
+            GUI.DrawTexture(new Rect(cx - r, cy - 0.75f, r * 2f, 1.5f), _whiteTex);
+            GUI.DrawTexture(new Rect(cx - 0.75f, cy - r, 1.5f, r * 2f), _whiteTex);
+
+            // Mil-dot holdover hash marks (windage + bullet drop stadia!)
+            float milPx = r * 0.14f;
+            for (int m = -4; m <= 4; m++)
+            {
+                if (m == 0) continue;
+                float tick = (m % 2 == 0) ? 7f : 4f;
+                GUI.DrawTexture(new Rect(cx + m * milPx - 1f, cy - tick, 2f, tick * 2f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - tick, cy + m * milPx - 1f, tick * 2f, 2f), _whiteTex);
+            }
+            // Subtle illuminated center ruby micro-dot
+            GUI.color = new Color(0.95f, 0.18f, 0.14f, 0.92f);
+            GUI.DrawTexture(new Rect(cx - 2f, cy - 2f, 4f, 4f), _whiteTex);
+            GUI.color = Color.white;
+
+            // Optic Telemetry Readout (Rangefinder, Zero, Zoom, Wind)
+            string rf = p.RangefinderDist > 1f ? $"{p.RangefinderDist:F0}m" : "---";
+            GUI.Label(new Rect(cx + r * 0.42f, cy - 26f, 150f, 22f), $"RNG  {rf}", _hudBoldStyle);
+            GUI.Label(new Rect(cx + r * 0.42f, cy - 4f, 150f, 22f), $"ZERO {p.ZeroDistance:F0}m", _smallStyle);
+            GUI.Label(new Rect(cx + r * 0.42f, cy + 16f, 150f, 22f), $"MAG  {p.ScopeZoom:F0}x", _smallStyle);
+        }
+
+        private void DrawBinocularsOverlay(float w, float h, PlayerSniperController p)
+        {
+            if (_scopeVignette != null) GUI.DrawTexture(new Rect(0, 0, w, h), _scopeVignette);
+            float cx = w * 0.5f, cy = h * 0.5f;
+            GUI.color = new Color(0.85f, 0.95f, 0.85f, 0.55f);
+            GUI.DrawTexture(new Rect(cx - 28f, cy - 1f, 56f, 2f), _whiteTex);
+            GUI.DrawTexture(new Rect(cx - 1f, cy - 28f, 2f, 56f), _whiteTex);
+            GUI.color = Color.white;
+            string rf = p.RangefinderDist > 1f ? $"RANGEFINDER: {p.RangefinderDist:F0}m" : "RANGEFINDER: ---";
+            GUI.Label(new Rect(cx - 110f, cy + 44f, 220f, 24f), rf, _centerHudStyle);
+        }
+
+        private void DrawCompass(float w, PlayerSniperController p)
+        {
+            float cw = 320f, cx = w * 0.5f;
+            Rect cr = new Rect(cx - cw * 0.5f, 12f, cw, 30f);
+            GUI.DrawTexture(cr, _panelBgTex);
+            float yaw = Mathf.Repeat(p.YawDeg + p.FreelookYawOffset, 360f);
+            string[] dirs = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+            int idx = Mathf.RoundToInt(yaw / 45f) % 8;
+            GUI.Label(cr, $"{dirs[idx]}   {yaw:000}°", _centerHudStyle);
+
+            // Acoustic shot / twig-snap directional pips on compass!
+            foreach (var ping in _game.SoundPings)
+            {
+                Vector3 toS = ping.worldPos - p.transform.position;
+                float ang = Mathf.Atan2(toS.x, toS.z) * Mathf.Rad2Deg;
+                float delta = Mathf.DeltaAngle(yaw, ang);
+                if (Mathf.Abs(delta) < 80f)
+                {
+                    float px = cx + (delta / 80f) * (cw * 0.46f);
+                    GUI.color = ping.isGunshot ? new Color(1f, 0.35f, 0.22f, 0.95f) : new Color(0.95f, 0.82f, 0.38f, 0.85f);
+                    GUI.DrawTexture(new Rect(px - 6f, cr.yMax - 5f, 12f, 4f), _whiteTex);
+                    GUI.color = Color.white;
+                }
+            }
+        }
+
+        private void DrawScoreboard(float w, float h)
+        {
+            Rect r = new Rect(w * 0.5f - 240f, h * 0.5f - 140f, 480f, 280f);
+            GUI.DrawTexture(r, _panelBgTex);
+            DrawBorder(r, new Color(0.5f, 0.65f, 0.35f, 0.8f));
+            GUILayout.BeginArea(new Rect(r.x + 16f, r.y + 14f, r.width - 32f, r.height - 28f));
+            GUILayout.Label($"SCOREBOARD  ·  {GameConfig.GetMap(_game.SelectedMapId).name.ToUpperInvariant()}", _h2Style);
+            GUILayout.Space(8);
+            GUILayout.Label($"  {GameConfig.Profile.callsign,-20}  ALIVE:{(_game.LocalPlayer.IsAlive ? "YES" : "NO ")}   K:{_game.LocalKills}   D:{_game.LocalDeaths}", _hudBoldStyle);
+            foreach (var bot in _game.Bots)
+            {
+                if (bot == null) continue;
+                GUILayout.Label($"  {bot.Callsign,-20}  ALIVE:{(bot.IsAlive ? "YES" : "NO ")}   K:{bot.Kills}   D:{bot.Deaths}", _bodyStyle);
+            }
+            if (UnityMultiplayerClient.Instance != null)
+            {
+                foreach (var entry in UnityMultiplayerClient.Instance.Roster)
+                {
+                    if (entry.id == UnityMultiplayerClient.Instance.ClientId) continue;
+                    GUILayout.Label($"  {entry.name,-20}  ALIVE:{(entry.alive ? "YES" : "NO ")}   K:{entry.kills}   D:{entry.deaths}", _bodyStyle);
+                }
+            }
+            GUILayout.EndArea();
+        }
+
+        private void DrawPauseOverlay()
+        {
+            float w = Screen.width, h = Screen.height;
+            Rect r = new Rect(w * 0.5f - 160f, h * 0.5f - 110f, 320f, 220f);
+            GUI.DrawTexture(r, _panelBgTex);
+            DrawBorder(r, new Color(0.45f, 0.58f, 0.35f, 0.8f));
+            GUILayout.BeginArea(new Rect(r.x + 20f, r.y + 18f, r.width - 40f, r.height - 36f));
+            GUILayout.Label("PAUSED", _titleStyle);
+            GUILayout.Space(12);
+            if (GUILayout.Button("RESUME", _btnActiveStyle, GUILayout.Height(34))) _game.ResumeMatch();
+            if (GUILayout.Button("RESTART ROUND", _btnStyle, GUILayout.Height(32))) _game.StartSoloMatch();
+            if (GUILayout.Button("RETURN TO MAIN MENU", _btnStyle, GUILayout.Height(32))) _game.ReturnToMainMenu();
+            GUILayout.EndArea();
+        }
+
+        private void DrawMatchOverOverlay()
+        {
+            float w = Screen.width, h = Screen.height;
+            Rect r = new Rect(w * 0.5f - 230f, h * 0.5f - 165f, 460f, 330f);
+            GUI.DrawTexture(r, _panelBgTex);
+            DrawBorder(r, new Color(0.55f, 0.72f, 0.36f, 0.9f));
+            GUILayout.BeginArea(new Rect(r.x + 20f, r.y + 18f, r.width - 40f, r.height - 36f));
+            GUILayout.Label(_game.MatchOutcomeTitle, _titleStyle);
+            GUILayout.Label(_game.MatchOutcomeSubtitle, _bodyStyle);
+            GUILayout.Space(10);
+
+            var mp = UnityMultiplayerClient.Instance;
+            if (mp != null && mp.VoteState != null && mp.VoteState["candidates"] is JArray cands)
+            {
+                GUILayout.Label("VOTE FOR NEXT MAP", _h2Style);
+                foreach (var c in cands)
+                {
+                    string mId = c.ToString();
+                    int cnt = mp.VoteState["counts"]?[mId]?.Value<int>() ?? 0;
+                    if (GUILayout.Button($"{GameConfig.GetMap(mId).name}  ({cnt} votes)", _btnStyle, GUILayout.Height(28)))
+                        mp.VoteMap(mId);
+                }
+                if (mp.IsHost && GUILayout.Button("START NEXT ROUND", _btnActiveStyle, GUILayout.Height(34)))
+                    mp.NextRound();
+            }
+            else
+            {
+                if (GUILayout.Button("PLAY AGAIN / REMATCH", _btnActiveStyle, GUILayout.Height(36))) _game.StartSoloMatch();
+            }
+            GUILayout.Space(6);
+            if (GUILayout.Button("MAIN MENU", _btnStyle, GUILayout.Height(30))) _game.ReturnToMainMenu();
+            GUILayout.EndArea();
+        }
+
+        private void DrawBar(Rect r, float fill, Color col, string label)
+        {
+            GUI.color = new Color(0.10f, 0.12f, 0.10f, 0.94f);
+            GUI.DrawTexture(r, _whiteTex);
+            GUI.color = col;
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width * Mathf.Clamp01(fill), r.height), _whiteTex);
+            // Crisp dark drop-shadow + high-contrast white text
+            GUI.color = new Color(0f, 0f, 0f, 0.92f);
+            GUI.Label(new Rect(r.x + 7f, r.y - 1f, r.width - 10f, r.height + 4f), label, _smallStyle);
+            GUI.color = new Color(0.98f, 0.99f, 0.96f, 1f);
+            GUI.Label(new Rect(r.x + 6f, r.y - 2f, r.width - 10f, r.height + 4f), label, _smallStyle);
+            GUI.color = Color.white;
+        }
+
+        private void DrawBorder(Rect r, Color col)
+        {
+            GUI.color = col;
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, 1.5f), _whiteTex);
+            GUI.DrawTexture(new Rect(r.x, r.yMax - 1.5f, r.width, 1.5f), _whiteTex);
+            GUI.DrawTexture(new Rect(r.x, r.y, 1.5f, r.height), _whiteTex);
+            GUI.DrawTexture(new Rect(r.xMax - 1.5f, r.y, 1.5f, r.height), _whiteTex);
+            GUI.color = Color.white;
+        }
+    }
+}
