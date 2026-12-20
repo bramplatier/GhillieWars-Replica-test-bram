@@ -33,3 +33,8 @@ unity-game/*.mdb
 unity-game/*.opendb
 unity-game/*.VC.db
 unity-game/.vs/
+
+# Intermediate ARM source files (packed into HDRP *_mask.png)
+unity-game/Assets/Resources/**/*_arm.jpg
+unity-game/Assets/Resources/**/*_arm.jpg.meta
+

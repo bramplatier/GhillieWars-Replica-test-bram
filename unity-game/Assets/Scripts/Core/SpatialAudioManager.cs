@@ -10,6 +10,8 @@ namespace GhillieWars
 
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
         private readonly List<AudioSource> _pool = new List<AudioSource>();
+        private readonly List<AudioLowPassFilter> _poolLpf = new List<AudioLowPassFilter>();
+        private AudioReverbZone _reverbZone;
         private int _poolCursor;
 
         private AudioSource _ambientBirds;
@@ -51,8 +53,18 @@ namespace GhillieWars
                 src.maxDistance = 280f;
                 src.dopplerLevel = 0.15f;
                 src.playOnAwake = false;
+                var lpf = go.AddComponent<AudioLowPassFilter>();
+                lpf.cutoffFrequency = 22000f;
                 _pool.Add(src);
+                _poolLpf.Add(lpf);
             }
+
+            var revGo = new GameObject("EnvReverbZone");
+            revGo.transform.SetParent(transform);
+            _reverbZone = revGo.AddComponent<AudioReverbZone>();
+            _reverbZone.minDistance = 500f;
+            _reverbZone.maxDistance = 1200f;
+            _reverbZone.reverbPreset = AudioReverbPreset.Forest;
 
             _ui2D = gameObject.AddComponent<AudioSource>();
             _ui2D.spatialBlend = 0f;
@@ -80,6 +92,14 @@ namespace GhillieWars
 
         public void ConfigureAmbience(MapDef map, WeatherType weather, TimeOfDayType tod)
         {
+            AudioListener.volume = GameConfig.Profile?.settings?.masterVolume ?? 0.85f;
+            if (_reverbZone != null)
+            {
+                if (map.id == "destroyed_city" || map.id == "factory_desert") _reverbZone.reverbPreset = AudioReverbPreset.Alley;
+                else if (map.id == "rocky_mountains" || map.id == "snow_mountains") _reverbZone.reverbPreset = AudioReverbPreset.Mountains;
+                else if (map.id == "swamp") _reverbZone.reverbPreset = AudioReverbPreset.Plain;
+                else _reverbZone.reverbPreset = AudioReverbPreset.Forest;
+            }
             bool hasBirds = map.id != "snow_mountains" && map.id != "factory_desert" && tod != TimeOfDayType.Night && weather != WeatherType.HeavyRain;
             if (hasBirds && _clips.TryGetValue("birds_ambient", out var birds))
             {
@@ -118,12 +138,35 @@ namespace GhillieWars
         public void Play3D(string clipName, Vector3 worldPos, float volume = 0.8f, float maxDist = 120f, float pitchJitter = 0.08f)
         {
             if (!_clips.TryGetValue(clipName, out var clip) || _pool.Count == 0) return;
-            var src = _pool[_poolCursor++ % _pool.Count];
+            int idx = _poolCursor++ % _pool.Count;
+            var src = _pool[idx];
+            var lpf = _poolLpf[idx];
             src.transform.position = worldPos;
             src.maxDistance = maxDist;
             src.minDistance = Mathf.Max(2f, maxDist * 0.04f);
             src.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
-            src.volume = Mathf.Clamp01(volume);
+
+            // Real raycast-based 3D audio occlusion behind walls, boulders & hills!
+            float occAtten = 1f;
+            float cutoff = 22000f;
+            bool doOcc = GameConfig.Profile?.settings?.audioOcclusion ?? true;
+            Camera cam = Camera.main;
+            if (doOcc && cam != null)
+            {
+                Vector3 ear = cam.transform.position;
+                Vector3 toSrc = worldPos - ear;
+                float d = toSrc.magnitude;
+                if (d > 3f && Physics.Raycast(ear, toSrc / d, out RaycastHit hit, d - 1.2f))
+                {
+                    if (hit.collider.GetComponent<SniperHitbox>() == null)
+                    {
+                        occAtten = 0.56f;
+                        cutoff = 1650f; // muffled low-pass behind solid cover/hill!
+                    }
+                }
+            }
+            if (lpf != null) lpf.cutoffFrequency = cutoff;
+            src.volume = Mathf.Clamp01(volume * occAtten);
             src.clip = clip;
             src.Play();
         }

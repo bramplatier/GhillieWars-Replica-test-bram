@@ -57,8 +57,10 @@ namespace GhillieWars
         private CancellationTokenSource _cts;
         private readonly ConcurrentQueue<string> _incoming = new ConcurrentQueue<string>();
         private float _stateSendTimer;
+        private float _pingTimer;
         private float _reconnectTimer;
         private bool _wantsReconnect;
+        public int PingMs { get; private set; }
 
         private void Awake()
         {
@@ -198,9 +200,19 @@ namespace GhillieWars
             });
         }
 
-        public void SendHit(string targetId, string part, float damage, float distance, string rifleId)
+        public void SendHit(string targetId, string part, float damage, float distance, string rifleId, Vector3? hitPos = null)
         {
-            SendJson(new { type = "hit", targetId, part, damage, distance, rifleId });
+            SendJson(new
+            {
+                type = "hit",
+                targetId,
+                part,
+                damage,
+                distance,
+                rifleId,
+                clientTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                hitPos = hitPos.HasValue ? new { x = hitPos.Value.x, y = hitPos.Value.y, z = hitPos.Value.z } : null
+            });
         }
 
         public void SendLocalState(PlayerSniperController p)
@@ -236,6 +248,15 @@ namespace GhillieWars
                 _reconnectTimer -= Time.deltaTime;
                 if (_reconnectTimer <= 0f) { _reconnectTimer = 3f; Connect(ServerUrl); }
             }
+            if (IsConnected)
+            {
+                _pingTimer -= Time.deltaTime;
+                if (_pingTimer <= 0f)
+                {
+                    _pingTimer = 3f;
+                    SendJson(new { type = "ping", t = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
+                }
+            }
 
             while (_incoming.TryDequeue(out string raw))
             {
@@ -266,6 +287,11 @@ namespace GhillieWars
                 case "welcome":
                     ClientId = msg.Value<string>("id");
                     if (string.IsNullOrEmpty(SessionToken)) SessionToken = msg.Value<string>("sessionToken");
+                    break;
+
+                case "pong":
+                    long sent = msg.Value<long>("t");
+                    if (sent > 0) PingMs = (int)Math.Max(1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - sent);
                     break;
 
                 case "rooms_list":
@@ -406,7 +432,7 @@ namespace GhillieWars
                 rig.BuildRig(id, false, camo, null, (ownerId, part, dist, hitPos) =>
                 {
                     float dmg = part == "head" ? 100f : (part == "torso" ? 95f : 56f);
-                    SendHit(ownerId, part, dmg, dist, GameConfig.ActiveLoadout.rifleId);
+                    SendHit(ownerId, part, dmg, dist, GameConfig.ActiveLoadout.rifleId, hitPos);
                 });
                 proxy = new RemoteSniperProxy { id = id, name = name, rig = rig, slotIndex = Mathf.Clamp(Remotes.Count + 1, 1, 4) };
                 Remotes[id] = proxy;

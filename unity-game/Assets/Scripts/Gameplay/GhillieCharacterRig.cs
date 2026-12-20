@@ -61,50 +61,54 @@ namespace GhillieWars
             _pelvis.SetParent(_bodyRoot, false);
             _pelvis.localPosition = new Vector3(0f, 0.94f, 0f);
 
-            // Torso + organic hunched ghillie shoulder mantle (breaks human shoulder silhouette!)
+            // Torso + sculpted tactical combat vest + draped ghillie sniper mantle/poncho breaking human silhouette!
             TorsoPivot = new GameObject("Torso").transform;
             TorsoPivot.SetParent(_pelvis, false);
             TorsoPivot.localPosition = new Vector3(0f, 0.14f, 0f);
-            AddLimbCapsule(TorsoPivot, new Vector3(0f, 0.24f, 0f), new Vector3(0.42f, 0.34f, 0.28f), "body", "torso", onHit);
-            // Layered jute/burlap hood-cape & shoulder mantle breaking up straight shoulders
-            AddLimbCapsule(TorsoPivot, new Vector3(0f, 0.44f, -0.02f), new Vector3(0.58f, 0.16f, 0.36f), "body", "torso", onHit);
-            AddLimbCapsule(TorsoPivot, new Vector3(0f, 0.28f, -0.14f), new Vector3(0.48f, 0.28f, 0.16f), "body", "torso", onHit);
-            AddGhillieFoliageCluster(TorsoPivot, "body", 26, new Vector3(0.30f, 0.36f, 0.24f), new Vector3(0f, 0.30f, -0.02f), 0.34f, 41);
+            AddLimbCapsule(TorsoPivot, new Vector3(0f, 0.24f, 0f), new Vector3(0.42f, 0.34f, 0.27f), "body", "torso", onHit);
+            // Tactical chest rig + shoulder cloak + draped back cape (organic contour, zero blocky stick-figure!)
+            AddLimbBox(TorsoPivot, new Vector3(0f, 0.28f, 0.11f), new Vector3(0.36f, 0.28f, 0.12f), "body", "torso", onHit);
+            AddLimbCapsule(TorsoPivot, new Vector3(0f, 0.44f, -0.02f), new Vector3(0.62f, 0.17f, 0.38f), "body", "torso", onHit);
+            AddLimbCapsule(TorsoPivot, new Vector3(0f, 0.22f, -0.15f), new Vector3(0.54f, 0.38f, 0.16f), "body", "torso", onHit);
+            AddGhillieFoliageCluster(TorsoPivot, "body", 38, new Vector3(0.32f, 0.40f, 0.26f), new Vector3(0f, 0.28f, -0.02f), 0.34f, 41);
 
-            // Head + Hood + Ghillie Veil
+            // Head + Draped Ghillie Sniper Hood & Scrim Veil
             HeadPivot = new GameObject("Head").transform;
             HeadPivot.SetParent(TorsoPivot, false);
             HeadPivot.localPosition = new Vector3(0f, 0.56f, 0.02f);
-            AddLimbSphere(HeadPivot, new Vector3(0f, 0.10f, 0f), new Vector3(0.25f, 0.28f, 0.27f), "head", "head", onHit);
-            // Draped hood breaking up round head contour
-            AddLimbSphere(HeadPivot, new Vector3(0f, 0.14f, -0.04f), new Vector3(0.32f, 0.30f, 0.32f), "head", "head", onHit);
-            AddGhillieFoliageCluster(HeadPivot, "head", 18, new Vector3(0.18f, 0.16f, 0.18f), new Vector3(0f, 0.14f, -0.02f), 0.26f, 17);
+            AddLimbSphere(HeadPivot, new Vector3(0f, 0.10f, 0f), new Vector3(0.24f, 0.27f, 0.26f), "head", "head", onHit);
+            AddLimbSphere(HeadPivot, new Vector3(0f, 0.14f, -0.04f), new Vector3(0.34f, 0.31f, 0.34f), "head", "head", onHit);
+            AddGhillieFoliageCluster(HeadPivot, "head", 24, new Vector3(0.20f, 0.18f, 0.20f), new Vector3(0f, 0.14f, -0.02f), 0.26f, 17);
 
-            // Arms & Hands
+            // Articulated Arms + Forearms + Gloved Hands gripping rifle
             _leftArm = new GameObject("LeftArm").transform;
             _leftArm.SetParent(TorsoPivot, false);
             _leftArm.localPosition = new Vector3(-0.27f, 0.40f, 0.04f);
-            AddLimbCapsule(_leftArm, new Vector3(0f, -0.18f, 0.12f), new Vector3(0.13f, 0.26f, 0.13f), "hands", "limb", onHit, Quaternion.Euler(42f, 0f, 12f));
-            AddGhillieFoliageCluster(_leftArm, "hands", 9, new Vector3(0.12f, 0.20f, 0.16f), new Vector3(0f, -0.16f, 0.12f), 0.22f, 73);
+            AddLimbCapsule(_leftArm, new Vector3(0f, -0.14f, 0.08f), new Vector3(0.14f, 0.22f, 0.14f), "hands", "limb", onHit, Quaternion.Euler(34f, 0f, 10f));
+            AddLimbCapsule(_leftArm, new Vector3(0.06f, -0.26f, 0.26f), new Vector3(0.12f, 0.20f, 0.12f), "hands", "limb", onHit, Quaternion.Euler(78f, 22f, 0f));
+            AddGhillieFoliageCluster(_leftArm, "hands", 14, new Vector3(0.14f, 0.22f, 0.18f), new Vector3(0.02f, -0.18f, 0.16f), 0.22f, 73);
 
             _rightArm = new GameObject("RightArm").transform;
             _rightArm.SetParent(TorsoPivot, false);
             _rightArm.localPosition = new Vector3(0.27f, 0.40f, 0.04f);
-            AddLimbCapsule(_rightArm, new Vector3(0f, -0.18f, 0.14f), new Vector3(0.13f, 0.26f, 0.13f), "hands", "limb", onHit, Quaternion.Euler(48f, 0f, -12f));
-            AddGhillieFoliageCluster(_rightArm, "hands", 9, new Vector3(0.12f, 0.20f, 0.16f), new Vector3(0f, -0.16f, 0.14f), 0.22f, 89);
+            AddLimbCapsule(_rightArm, new Vector3(0f, -0.14f, 0.08f), new Vector3(0.14f, 0.22f, 0.14f), "hands", "limb", onHit, Quaternion.Euler(38f, 0f, -10f));
+            AddLimbCapsule(_rightArm, new Vector3(-0.06f, -0.25f, 0.26f), new Vector3(0.12f, 0.20f, 0.12f), "hands", "limb", onHit, Quaternion.Euler(80f, -20f, 0f));
+            AddGhillieFoliageCluster(_rightArm, "hands", 14, new Vector3(0.14f, 0.22f, 0.18f), new Vector3(-0.02f, -0.18f, 0.16f), 0.22f, 89);
 
-            // Legs — dense knee-to-ankle ghillie fringe breaking up lower silhouette!
+            // Sculpted BDU Thighs + Knee Pads + Shins wrapped in dense multi-layer ghillie fringe!
             _leftLeg = new GameObject("LeftLeg").transform;
             _leftLeg.SetParent(_pelvis, false);
-            _leftLeg.localPosition = new Vector3(-0.13f, -0.04f, 0f);
-            AddLimbCapsule(_leftLeg, new Vector3(0f, -0.40f, 0f), new Vector3(0.19f, 0.44f, 0.20f), "legs", "limb", onHit);
-            AddGhillieFoliageCluster(_leftLeg, "legs", 28, new Vector3(0.16f, 0.42f, 0.17f), new Vector3(0f, -0.38f, 0f), 0.28f, 107);
+            _leftLeg.localPosition = new Vector3(-0.14f, -0.04f, 0f);
+            AddLimbCapsule(_leftLeg, new Vector3(0f, -0.24f, 0.02f), new Vector3(0.22f, 0.26f, 0.23f), "legs", "limb", onHit, Quaternion.Euler(6f, 0, 0));
+            AddLimbCapsule(_leftLeg, new Vector3(0f, -0.60f, -0.02f), new Vector3(0.18f, 0.26f, 0.19f), "legs", "limb", onHit, Quaternion.Euler(-6f, 0, 0));
+            AddGhillieFoliageCluster(_leftLeg, "legs", 34, new Vector3(0.18f, 0.44f, 0.19f), new Vector3(0f, -0.40f, 0f), 0.29f, 107);
 
             _rightLeg = new GameObject("RightLeg").transform;
             _rightLeg.SetParent(_pelvis, false);
-            _rightLeg.localPosition = new Vector3(0.13f, -0.04f, 0f);
-            AddLimbCapsule(_rightLeg, new Vector3(0f, -0.40f, 0f), new Vector3(0.19f, 0.44f, 0.20f), "legs", "limb", onHit);
-            AddGhillieFoliageCluster(_rightLeg, "legs", 28, new Vector3(0.16f, 0.42f, 0.17f), new Vector3(0f, -0.38f, 0f), 0.28f, 121);
+            _rightLeg.localPosition = new Vector3(0.14f, -0.04f, 0f);
+            AddLimbCapsule(_rightLeg, new Vector3(0f, -0.24f, 0.02f), new Vector3(0.22f, 0.26f, 0.23f), "legs", "limb", onHit, Quaternion.Euler(6f, 0, 0));
+            AddLimbCapsule(_rightLeg, new Vector3(0f, -0.60f, -0.02f), new Vector3(0.18f, 0.26f, 0.19f), "legs", "limb", onHit, Quaternion.Euler(-6f, 0, 0));
+            AddGhillieFoliageCluster(_rightLeg, "legs", 34, new Vector3(0.18f, 0.44f, 0.19f), new Vector3(0f, -0.40f, 0f), 0.29f, 121);
 
             // Boots / Feet
             _leftBoot = new GameObject("LeftBoot").transform;
@@ -224,10 +228,11 @@ namespace GhillieWars
                 var baseMat = GameConfig.CreatePBRMaterial(surfBase, Color.Lerp(Color.white, pri, 0.65f) * wetDark, 1.1f, 3.0f, wetSmooth + 0.14f);
                 _ownedMats.Add(baseMat);
 
-                // Ghillie foliage / jute tuft material (natural matte foliage — never chalky white!)
+                // Ghillie foliage / jute tuft material (hemisphere-lit matte natural camouflage!)
                 string tuftBase = preset.tuftTexture.Replace(".png", "");
-                Color tuftTint = Color.Lerp(pri, acc, 0.45f) * 1.15f * wetDark;
+                Color tuftTint = Color.Lerp(Color.white, Color.Lerp(pri, acc, 0.55f) * 1.32f, 0.58f) * wetDark;
                 var tuftMat = GameConfig.CreateFoliageMaterial(tuftBase, tuftTint, 0.30f, Mathf.Min(0.18f, wetSmooth));
+                tuftMat.SetFloat("_DoubleSidedNormalMode", 0f); // SpeedTree foliage normal mode: prevents jet-black backfaces!
                 _ownedMats.Add(tuftMat);
 
                 if (_zoneBaseRenderers.TryGetValue(z, out var bases))
@@ -277,12 +282,21 @@ namespace GhillieWars
             _animTime += dt * (1.2f + moveSpeed * 2.1f);
             float walkSwing = Mathf.Sin(_animTime) * Mathf.Clamp01(moveSpeed / 3.2f);
 
-            // Height & pitch for realistic prone, kneel, crouch, stand
+            // Height & pitch for realistic prone, kneel, crouch, stand + hillside slope alignment IK!
             float pelvisY = Mathf.Lerp(0.94f, 0.24f, _currentProneBlend)
                           - _currentCrouchBlend * 0.30f
                           - _currentKneelBlend * 0.42f;
             _pelvis.localPosition = new Vector3(0f, pelvisY, 0f);
             _pelvis.localRotation = Quaternion.Euler(_currentProneBlend * 82f, 0f, rollAngleDeg);
+
+            if (_bodyRoot != null && TerrainWorldBuilder.Instance != null)
+            {
+                Vector3 groundNorm = TerrainWorldBuilder.Instance.SampleNormal(transform.position.x, transform.position.z);
+                Quaternion worldSlope = Quaternion.FromToRotation(Vector3.up, groundNorm);
+                Quaternion localSlope = Quaternion.Inverse(transform.rotation) * worldSlope * transform.rotation;
+                Quaternion targetRootRot = Quaternion.Slerp(Quaternion.identity, localSlope, _currentProneBlend * 0.85f);
+                _bodyRoot.localRotation = Quaternion.Slerp(_bodyRoot.localRotation, targetRootRot, Mathf.Min(1f, dt * 8f));
+            }
 
             // Counter-pitch upper torso & head when prone so sniper sights forward naturally
             float torsoPitch = _currentCrouchBlend * 16f + _currentKneelBlend * 10f - _currentProneBlend * 22f;

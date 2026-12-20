@@ -16,7 +16,7 @@ namespace GhillieWars
         private GUIStyle _titleStyle, _h2Style, _bodyStyle, _smallStyle, _btnStyle, _btnActiveStyle, _hudBoldStyle, _centerHudStyle;
         private bool _stylesBuilt;
 
-        private int _menuTab; // 0=Deploy, 1=5P Online, 2=Profile & Stats
+        private int _menuTab; // 0=Deploy, 1=5P Online, 2=Stats, 3=Settings
         private string _joinCodeInput = "";
         private string _serverUrlInput = "ws://localhost:3001/ws";
         private string _chatInput = "";
@@ -123,15 +123,17 @@ namespace GhillieWars
             GUILayout.Space(10);
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("SOLO / MATCH", _menuTab == 0 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 0;
-            if (GUILayout.Button("5P ONLINE LOBBY", _menuTab == 1 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 1;
-            if (GUILayout.Button("GHILLIE STUDIO", _btnStyle, GUILayout.Height(30))) _game.OpenCustomizeStudio();
+            if (GUILayout.Button("SOLO", _menuTab == 0 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 0;
+            if (GUILayout.Button("5P ONLINE", _menuTab == 1 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 1;
+            if (GUILayout.Button("STUDIO", _btnStyle, GUILayout.Height(30))) _game.OpenCustomizeStudio();
+            if (GUILayout.Button("SETTINGS", _menuTab == 3 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 3;
             if (GUILayout.Button("STATS", _menuTab == 2 ? _btnActiveStyle : _btnStyle, GUILayout.Height(30))) _menuTab = 2;
             GUILayout.EndHorizontal();
             GUILayout.Space(12);
 
             if (_menuTab == 0) DrawDeployTab();
             else if (_menuTab == 1) DrawOnlineLobbyTab();
+            else if (_menuTab == 3) DrawSettingsTab();
             else DrawStatsTab();
 
             GUILayout.FlexibleSpace();
@@ -314,6 +316,53 @@ namespace GhillieWars
             {
                 var h = p.history[i];
                 GUILayout.Label($"  {h.date} · {h.mapId} · {(h.victory ? "WIN" : "LOSS")} · {h.kills}K/{h.deaths}D · Max {h.longestShot:F0}m", _smallStyle);
+            }
+        }
+
+        private void DrawSettingsTab()
+        {
+            var s = GameConfig.Profile.settings;
+            GUILayout.Label("GRAPHICS & AUDIO SETTINGS (WINDOWS DX12 · LINUX OMARCHY VULKAN)", _h2Style);
+            GUILayout.Space(6);
+
+            GUILayout.Label("HDRP GRAPHICS QUALITY PRESET", _bodyStyle);
+            string[] tiers = { "LOW", "MEDIUM", "HIGH", "ULTRA" };
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < tiers.Length; i++)
+            {
+                if (GUILayout.Button(tiers[i], s.qualityTier == i ? _btnActiveStyle : _btnStyle, GUILayout.Height(28)))
+                {
+                    s.qualityTier = i;
+                    HDRPWeatherController.Instance?.ApplyGraphicsQuality(i);
+                    GameConfig.SaveProfile();
+                }
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(8);
+
+            GUILayout.Label($"Field of View: {s.fov:F0}°", _bodyStyle);
+            s.fov = GUILayout.HorizontalSlider(s.fov, 58f, 85f);
+
+            GUILayout.Label($"Mouse Sensitivity: {s.mouseSensitivity:F2}x", _bodyStyle);
+            s.mouseSensitivity = GUILayout.HorizontalSlider(s.mouseSensitivity, 0.4f, 2.5f);
+
+            GUILayout.Label($"Master Audio Volume: {Mathf.RoundToInt(s.masterVolume * 100f)}%", _bodyStyle);
+            s.masterVolume = GUILayout.HorizontalSlider(s.masterVolume, 0f, 1f);
+            AudioListener.volume = s.masterVolume;
+
+            GUILayout.Space(6);
+            if (GUILayout.Button($"3D Wall/Hill Audio Occlusion: {(s.audioOcclusion ? "ENABLED" : "DISABLED")}", s.audioOcclusion ? _btnActiveStyle : _btnStyle, GUILayout.Height(28)))
+            {
+                s.audioOcclusion = !s.audioOcclusion;
+                GameConfig.SaveProfile();
+            }
+
+            GUILayout.Space(10);
+            if (GUILayout.Button("SAVE & APPLY SETTINGS", _btnActiveStyle, GUILayout.Height(32)))
+            {
+                HDRPWeatherController.Instance?.ApplyGraphicsQuality(s.qualityTier);
+                AudioListener.volume = s.masterVolume;
+                GameConfig.SaveProfile();
             }
         }
 

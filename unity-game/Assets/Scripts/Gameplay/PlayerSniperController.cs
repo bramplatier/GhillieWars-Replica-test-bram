@@ -181,7 +181,8 @@ namespace GhillieWars
         private void HandleLookInput(float dt)
         {
             if (Cursor.lockState != CursorLockMode.Locked) return;
-            float sens = IsScoped ? (1.4f / (ScopeZoom * 0.42f)) : (IsBinoculars ? 0.6f : 2.1f);
+            float userSens = GameConfig.Profile?.settings?.mouseSensitivity ?? 1.0f;
+            float sens = (IsScoped ? (1.4f / (ScopeZoom * 0.42f)) : (IsBinoculars ? 0.6f : 2.1f)) * userSens;
             float mx = Input.GetAxis("Mouse X") * sens;
             float my = Input.GetAxis("Mouse Y") * sens;
 
@@ -587,7 +588,8 @@ namespace GhillieWars
                 }
             }
 
-            float targetFov = IsScoped ? (62f / ScopeZoom) : (IsBinoculars ? 14f : 68f);
+            float baseFov = GameConfig.Profile?.settings?.fov ?? 68f;
+            float targetFov = IsScoped ? (62f / ScopeZoom) : (IsBinoculars ? 14f : baseFov);
             PlayerCam.fieldOfView = Mathf.Lerp(PlayerCam.fieldOfView, targetFov, Mathf.Min(1f, dt * 16f));
             HDRPWeatherController.Instance?.SetVignette(IsScoped ? 0.44f : (Health < 40f ? 0.38f : 0.16f));
         }

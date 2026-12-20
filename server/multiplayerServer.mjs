@@ -172,7 +172,57 @@ function serializeRoom(r) {
   };
 }
 
-const VOTE_MAP_POOL = ['forest_ravine', 'meadows', 'snow_mountains', 'factory_desert', 'coast_dunes', 'destroyed_city'];
+const VOTE_MAP_POOL = ['forest_ravine', 'meadows', 'snow_mountains', 'factory_desert', 'coast_dunes', 'destroyed_city', 'swamp', 'rocky_mountains'];
+
+// Authoritative lag-compensated rewind helper (1.5s rolling history buffer per sniper)
+function pushPositionHistory(player, state) {
+  if (!state || typeof state.x !== 'number') return;
+  const now = Date.now();
+  if (!player.history) player.history = [];
+  player.history.push({ t: now, x: state.x, y: state.y || 0, z: state.z || 0, stance: state.stance || 'crouch' });
+  const cutoff = now - 1500;
+  while (player.history.length > 2 && player.history[0].t < cutoff) player.history.shift();
+}
+
+function sampleRewoundPosition(player, targetTimeMs) {
+  const hist = player.history;
+  if (!hist || hist.length === 0) return player.state || { x: 0, y: 0, z: 0, stance: 'crouch' };
+  if (targetTimeMs <= hist[0].t) return hist[0];
+  if (targetTimeMs >= hist[hist.length - 1].t) return hist[hist.length - 1];
+  for (let i = hist.length - 1; i > 0; i--) {
+    const b = hist[i], a = hist[i - 1];
+    if (targetTimeMs >= a.t && targetTimeMs <= b.t) {
+      const f = (targetTimeMs - a.t) / Math.max(1, b.t - a.t);
+      return {
+        x: a.x + (b.x - a.x) * f,
+        y: a.y + (b.y - a.y) * f,
+        z: a.z + (b.z - a.z) * f,
+        stance: b.stance
+      };
+    }
+  }
+  return hist[hist.length - 1];
+}
+
+function verifyLagCompensatedHit(attacker, target, msg) {
+  const now = Date.now();
+  // Fire-rate anti-spam sanity guard (fastest semi-auto VSS is 420ms -> allow 280ms network jitter margin)
+  if (attacker.lastHitAt && now - attacker.lastHitAt < 250) return false;
+  attacker.lastHitAt = now;
+
+  const halfRtt = Math.min(450, Math.round((attacker.rttMs || 40) * 0.5));
+  const rewindPos = sampleRewoundPosition(target, now - halfRtt);
+
+  // If client supplied hitPos and server has target movement history, validate proximity to rewound hitbox!
+  if (msg.hitPos && typeof msg.hitPos.x === 'number' && target.history && target.history.length > 0) {
+    const dx = msg.hitPos.x - rewindPos.x;
+    const dz = msg.hitPos.z - rewindPos.z;
+    const dy = (msg.hitPos.y || rewindPos.y) - (rewindPos.y + 0.9);
+    const err = Math.hypot(dx, dy, dz);
+    if (err > 4.5) return false; // Reject blatant teleport/spoofed hits beyond generous lag envelope
+  }
+  return true;
+}
 
 function startMapVote(room, winnerId, winnerName) {
   const shuffled = [...VOTE_MAP_POOL].sort(() => Math.random() - 0.5);
@@ -287,6 +337,18 @@ wss.on('connection', (ws) => {
     }
 
     switch (msg.type) {
+      case 'ping': {
+        const now = Date.now();
+        const room = currentRoomCode ? rooms.get(currentRoomCode) : null;
+        const p = room?.players.get(clientId);
+        if (p && typeof msg.t === 'number') {
+          const est = Math.abs(now - msg.t);
+          if (est < 2000) p.rttMs = est;
+        }
+        send(ws, { type: 'pong', t: msg.t, serverTime: now });
+        break;
+      }
+
       case 'reconnect_room': {
         const tok = String(msg.sessionToken || '');
         const pending = disconnectSessions.get(tok);
@@ -503,6 +565,7 @@ wss.on('connection', (ws) => {
         const p = room.players.get(clientId);
         if (!p) return;
         p.state = msg.state;
+        pushPositionHistory(p, msg.state);
         if (msg.state?.camoLoadout) p.camoLoadout = msg.state.camoLoadout;
         broadcast(
           room,
@@ -536,8 +599,12 @@ wss.on('connection', (ws) => {
         const attacker = room.players.get(clientId);
         const target = room.players.get(String(msg.targetId || ''));
         if (!attacker || !target || !target.alive) return;
+        if (!verifyLagCompensatedHit(attacker, target, msg)) return;
 
-        const dmg = Math.max(1, Math.min(100, Number(msg.damage) || 50));
+        // Authoritative damage table by body part (never trust arbitrary client damage > 100)
+        const part = String(msg.part || 'torso');
+        const maxPartDmg = part === 'head' ? 100 : (part === 'torso' ? 98 : 62);
+        const dmg = Math.max(1, Math.min(maxPartDmg, Number(msg.damage) || 50));
         target.health = Math.max(0, target.health - dmg);
         const distance = Math.round(Number(msg.distance) || 0);
         const isHeadshot = msg.part === 'head';

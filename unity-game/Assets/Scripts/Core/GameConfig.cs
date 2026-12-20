@@ -17,7 +17,30 @@ namespace GhillieWars
 
         private static readonly Dictionary<string, Texture2D> _texCache = new Dictionary<string, Texture2D>();
         private static readonly Dictionary<string, Material> _matTemplateCache = new Dictionary<string, Material>();
+        private static readonly Dictionary<string, GameObject> _photoPrefabCache = new Dictionary<string, GameObject>();
         private static bool _loaded;
+
+        public static GameObject LoadPhotogrammetryPrefab(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            if (_photoPrefabCache.TryGetValue(id, out var cached)) return cached;
+            var pf = Resources.Load<GameObject>($"PhotogrammetryPrefabs/{id}");
+            _photoPrefabCache[id] = pf;
+            return pf;
+        }
+
+        public static bool TryGetPhotogrammetryMesh(string id, out Mesh mesh, out Material mat)
+        {
+            mesh = null; mat = null;
+            var pf = LoadPhotogrammetryPrefab(id);
+            if (pf == null) return false;
+            var mf = pf.GetComponentInChildren<MeshFilter>();
+            var mr = pf.GetComponentInChildren<MeshRenderer>();
+            if (mf == null || mf.sharedMesh == null || mr == null || mr.sharedMaterial == null) return false;
+            mesh = mf.sharedMesh;
+            mat = mr.sharedMaterial;
+            return true;
+        }
 
         public static void EnsureLoaded()
         {
@@ -245,6 +268,7 @@ namespace GhillieWars
                 InitDefaultSlots(Profile);
             }
             if (Profile.slots == null || Profile.slots.Count < 3) InitDefaultSlots(Profile);
+            if (Profile.settings == null) Profile.settings = new GraphicsSettingsData();
         }
 
         public static void SaveProfile()

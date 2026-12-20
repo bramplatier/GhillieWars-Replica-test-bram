@@ -140,6 +140,14 @@ namespace GhillieWars
             }
             yield return Capture("04_snow_mountains_scope.png");
 
+            // SHOT 7: Misty Swamp — Real CC0 Poly Haven photogrammetry fallen trunks, moss rocks, ferns, shrubs & reflective marsh!
+            var swampMap = GameConfig.GetMap("swamp");
+            _game.LaunchMatch(swampMap, GameModeType.BattleRoyale, TimeOfDayType.Morning, WeatherType.Mist, 7777, true, new Vector3(-34f, 0f, 22f));
+            _game.LocalPlayer.InputEnabled = false;
+            float swY = Mathf.Max(swampMap.waterLevel + 0.4f, TerrainWorldBuilder.Instance.SampleHeight(-34f, 22f));
+            _game.LocalPlayer.ForcePoseForQA(new Vector3(-34f, swY, 22f), 118f, 3f, Stance.Crouch, false, false);
+            yield return Capture("07_misty_swamp_photogrammetry.png");
+
             // Ballistics Drop & Wind Verification
             Vector3 pNoWind = BallisticsSystem.SimulatePoint(Vector3.zero, Vector3.forward * 790f, Vector3.zero, 1.0f);
             Vector3 pCrossWind = BallisticsSystem.SimulatePoint(Vector3.zero, Vector3.forward * 790f, Vector3.right * 6f, 1.0f);

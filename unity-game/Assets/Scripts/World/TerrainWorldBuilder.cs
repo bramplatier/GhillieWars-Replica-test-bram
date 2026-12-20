@@ -116,6 +116,23 @@ namespace GhillieWars
                 float n2 = (Mathf.PerlinNoise(x * 0.036f + 8f, z * 0.036f + 31f) - 0.5f) * 3.8f;
                 return n1 + n2;
             }
+            if (id == "swamp")
+            {
+                float n1 = Mathf.PerlinNoise(x * 0.018f + 51f, z * 0.018f + 83f);
+                float n2 = Mathf.PerlinNoise(x * 0.045f + 12f, z * 0.045f + 29f);
+                float islets = (n1 - 0.44f) * 5.2f + (n2 - 0.5f) * 1.4f;
+                float rim = Mathf.Pow(Mathf.Clamp01(Hypot(x, z) / 155f), 2.0f) * 6.5f;
+                return islets + rim;
+            }
+            if (id == "rocky_mountains")
+            {
+                float n1 = Mathf.PerlinNoise(x * 0.012f + 11f, z * 0.012f + 71f);
+                float n2 = Mathf.PerlinNoise(x * 0.031f + 43f, z * 0.031f + 19f);
+                float crag = 1f - Mathf.Abs(n1 * 2f - 1f);
+                float ridge2 = 1f - Mathf.Abs(n2 * 2f - 1f);
+                float valley = Mathf.Clamp01(Hypot(x, z) / 140f);
+                return crag * crag * 28f + ridge2 * 8.5f + valley * valley * 16f - 8f;
+            }
 
             // Default: forest_ravine & tutorial — scenic winding ravine + waterfall cliff shelf + ridges
             {
@@ -167,6 +184,12 @@ namespace GhillieWars
                 case "meadows":
                     if (slope > 0.24f) return "stone";
                     return noise > 0.62f ? "dry_grass" : "meadow_grass";
+                case "swamp":
+                    if (h < CurrentMap.waterLevel + 0.85f) return "mud";
+                    return noise > 0.48f ? "forest_moss" : "mud";
+                case "rocky_mountains":
+                    if (slope > 0.16f || h > 14f) return "stone";
+                    return noise > 0.55f ? "stone" : "forest_dirt";
                 case "shooting_range":
                     return Mathf.Abs(x) < 16f ? "meadow_grass" : "dry_grass";
                 default: // forest_ravine
@@ -246,10 +269,10 @@ namespace GhillieWars
                     }
                     else if (map.id == "destroyed_city")
                     {
-                        float urban = 1f - Mathf.SmoothStep(44f, 105f, Hypot(wx, wz));
-                        w0 = urban * Mathf.Lerp(0.45f, 0.85f, n1); // concrete
-                        w1 = urban * Mathf.Lerp(0.55f, 0.15f, n1) + 0.18f * n2; // rubble
-                        w3 = (1f - urban) * 0.85f; // overgrown forest grass
+                        float urban = 1f - Mathf.SmoothStep(58f, 112f, Hypot(wx, wz));
+                        w0 = urban * Mathf.Lerp(0.55f, 0.90f, n1); // weathered concrete
+                        w1 = urban * Mathf.Lerp(0.45f, 0.10f, n1) + 0.14f * n2; // shattered rubble
+                        w3 = (1f - urban) * 0.90f; // overgrown forest park ONLY outside city plaza
                         w2 = Mathf.Clamp01(slope * 2.5f);
                     }
                     else if (map.id == "coast_dunes")
@@ -300,6 +323,8 @@ namespace GhillieWars
                 case "factory_desert": return new[] { "terrain_sand", "terrain_concrete", "terrain_rock", "terrain_rubble" };
                 case "coast_dunes": return new[] { "terrain_sand", "terrain_meadow", "terrain_rock", "terrain_mud" };
                 case "destroyed_city": return new[] { "terrain_concrete", "terrain_rubble", "terrain_rock", "terrain_forest" };
+                case "swamp": return new[] { "terrain_mud", "terrain_forest", "terrain_rock", "terrain_meadow" };
+                case "rocky_mountains": return new[] { "terrain_rock", "terrain_forest", "terrain_mud", "terrain_meadow" };
                 default: return new[] { "terrain_forest", "terrain_meadow", "terrain_rock", "terrain_mud" };
             }
         }
@@ -361,13 +386,15 @@ namespace GhillieWars
             var rng = new System.Random(seed + map.id.GetHashCode());
             var rockMat = GameConfig.CreatePBRMaterial("terrain_rock", new Color(0.84f, 0.85f, 0.86f), 1.4f, 1.8f, 0.36f);
             var woodMat = GameConfig.CreatePBRMaterial("terrain_wood", new Color(0.86f, 0.82f, 0.76f), 1.2f, 2.2f, 0.34f);
-            var concreteMat = GameConfig.CreatePBRMaterial("terrain_concrete", new Color(0.86f, 0.85f, 0.82f), 1.25f, 2.0f, 0.32f);
-            var rubbleMat = GameConfig.CreatePBRMaterial("terrain_rubble", new Color(0.84f, 0.80f, 0.76f), 1.4f, 2.5f, 0.28f);
+            var concreteMat = GameConfig.CreatePBRMaterial("terrain_concrete", new Color(0.95f, 0.94f, 0.90f), 1.45f, 3.8f, 0.24f);
+            var rubbleMat = GameConfig.CreatePBRMaterial("terrain_rubble", new Color(0.92f, 0.88f, 0.84f), 1.55f, 3.4f, 0.22f);
             var rustMat = GameConfig.CreatePBRMaterial("terrain_rust", new Color(0.82f, 0.76f, 0.72f), 1.35f, 2.0f, 0.45f);
             var snowRockMat = GameConfig.CreatePBRMaterial("terrain_snow", new Color(0.94f, 0.96f, 0.99f), 0.9f, 2.0f, 0.42f);
 
-            // Natural rock outcrops & tactical boulders on every map
-            int boulderCount = map.id == "snow_mountains" ? 72 : (map.id == "shooting_range" ? 28 : 54);
+            // Real CC0 Photogrammetry Boulders & Mossy Rocks (Poly Haven boulder_01 & rock_moss_set_01!)
+            var phBoulder = GameConfig.LoadPhotogrammetryPrefab("boulder_01");
+            var phMossRock = GameConfig.LoadPhotogrammetryPrefab("rock_moss_set_01");
+            int boulderCount = map.id == "snow_mountains" || map.id == "rocky_mountains" ? 78 : (map.id == "shooting_range" ? 28 : 54);
             for (int i = 0; i < boulderCount; i++)
             {
                 float ang = (float)(rng.NextDouble() * Mathf.PI * 2f);
@@ -382,26 +409,45 @@ namespace GhillieWars
                 if (by < map.waterLevel - 0.5f) continue;
                 float rad = 1.15f + (float)rng.NextDouble() * 2.15f;
 
-                var bGo = new GameObject($"Boulder_{i}");
-                bGo.transform.SetParent(_worldRoot.transform);
-                bGo.transform.position = new Vector3(bx, by + rad * 0.24f, bz);
-                bGo.transform.rotation = Quaternion.Euler((float)rng.NextDouble() * 25f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 25f);
-                var mf = bGo.AddComponent<MeshFilter>();
-                mf.sharedMesh = ProceduralMeshFactory.BuildBoulderMesh(i % 9 + 1, rad);
-                var mr = bGo.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = rockMat;
-                var sc = bGo.AddComponent<SphereCollider>();
-                sc.radius = rad * 0.84f;
+                GameObject bGo;
+                GameObject srcPf = (i % 2 == 0 && phMossRock != null) ? phMossRock : phBoulder;
+                if (srcPf != null)
+                {
+                    bGo = Instantiate(srcPf, _worldRoot.transform);
+                    bGo.name = $"PH_Boulder_{i}";
+                    bGo.transform.position = new Vector3(bx, by - 0.12f, bz);
+                    bGo.transform.rotation = Quaternion.Euler((float)rng.NextDouble() * 14f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 14f);
+                    bGo.transform.localScale = Vector3.one * (rad * 0.72f);
+                    var sc = bGo.AddComponent<SphereCollider>();
+                    sc.center = Vector3.up * 0.55f;
+                    sc.radius = 1.05f;
+                }
+                else
+                {
+                    bGo = new GameObject($"Boulder_{i}");
+                    bGo.transform.SetParent(_worldRoot.transform);
+                    bGo.transform.position = new Vector3(bx, by + rad * 0.24f, bz);
+                    bGo.transform.rotation = Quaternion.Euler((float)rng.NextDouble() * 25f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 25f);
+                    var mf = bGo.AddComponent<MeshFilter>();
+                    mf.sharedMesh = ProceduralMeshFactory.BuildBoulderMesh(i % 9 + 1, rad);
+                    var mr = bGo.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = rockMat;
+                    var sc = bGo.AddComponent<SphereCollider>();
+                    sc.radius = rad * 0.84f;
+                }
 
                 if (map.id == "snow_mountains")
                 {
-                    // Snow cap clinging to top of alpine boulder
-                    var cap = new GameObject("SnowCap");
-                    cap.transform.SetParent(bGo.transform, false);
-                    cap.transform.localPosition = new Vector3(0f, rad * 0.22f, 0f);
-                    cap.transform.localScale = new Vector3(0.92f, 0.58f, 0.92f);
-                    cap.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
-                    cap.AddComponent<MeshRenderer>().sharedMaterial = snowRockMat;
+                    var mfCap = bGo.GetComponentInChildren<MeshFilter>();
+                    if (mfCap != null)
+                    {
+                        var cap = new GameObject("SnowCap");
+                        cap.transform.SetParent(bGo.transform, false);
+                        cap.transform.localPosition = new Vector3(0f, 0.24f, 0f);
+                        cap.transform.localScale = new Vector3(0.92f, 0.55f, 0.92f);
+                        cap.AddComponent<MeshFilter>().sharedMesh = mfCap.sharedMesh;
+                        cap.AddComponent<MeshRenderer>().sharedMaterial = snowRockMat;
+                    }
                 }
 
                 BoulderPositions.Add(new Vector3(bx, by, bz));
@@ -444,6 +490,17 @@ namespace GhillieWars
 
                 case "destroyed_city":
                     BuildDestroyedCity(concreteMat, rubbleMat, rustMat, woodMat);
+                    break;
+
+                case "swamp":
+                    BuildSwampBoardwalks(woodMat);
+                    SpawnPhotogrammetryProp("old_military_crate", new Vector3(-42f, SampleHeight(-42f, 26f), 26f), 25f, 1.3f);
+                    SpawnPhotogrammetryProp("Barrel_01", new Vector3(-39f, SampleHeight(-39f, 28f), 28f), 0f, 1.25f);
+                    break;
+
+                case "rocky_mountains":
+                    BuildWatchtower(new Vector3(14f, SampleHeight(14f, -68f), -68f), woodMat);
+                    SpawnPhotogrammetryProp("old_military_crate", new Vector3(18f, SampleHeight(18f, -64f), -64f), 40f, 1.35f);
                     break;
 
                 case "shooting_range":
@@ -562,14 +619,32 @@ namespace GhillieWars
             BuildSandbagNest(new Vector3(-18f, SampleHeight(-18f, 32f), 32f), 32f, rubbleMat);
             BuildSandbagNest(new Vector3(4f, SampleHeight(4f, -6f), -6f), 180f, rubbleMat);
 
-            // Tilted broken streetlamps & concrete street dividers
+            // Real CC0 Photogrammetry Concrete Road Barriers, Military Crates, Barrels & Streetlamps!
+            SpawnPhotogrammetryProp("concrete_road_barrier", new Vector3(8f, SampleHeight(8f, 22f), 22f), 18f, 1.15f);
+            SpawnPhotogrammetryProp("concrete_road_barrier", new Vector3(-6f, SampleHeight(-6f, 24f), 24f), -22f, 1.15f);
+            SpawnPhotogrammetryProp("concrete_road_barrier", new Vector3(18f, SampleHeight(18f, -14f), -14f), 62f, 1.15f);
+            SpawnPhotogrammetryProp("old_military_crate", new Vector3(11f, SampleHeight(11f, 16f), 16f), 35f, 1.4f);
+            SpawnPhotogrammetryProp("Barrel_01", new Vector3(13f, SampleHeight(13f, 15f), 15f), 0f, 1.25f);
+            SpawnPhotogrammetryProp("Barrel_01", new Vector3(-16f, SampleHeight(-16f, 8f), 8f), 14f, 1.25f);
+
+            var phLamp = GameConfig.LoadPhotogrammetryPrefab("street_lamp_01");
             for (int i = 0; i < 8; i++)
             {
                 float a = (i / 8f) * Mathf.PI * 2f;
-                Vector3 lp = new Vector3(Mathf.Cos(a) * 28f, 0f, Mathf.Sin(a) * 28f);
+                Vector3 lp = new Vector3(Mathf.Cos(a) * 29f, 0f, Mathf.Sin(a) * 29f);
                 lp.y = SampleHeight(lp.x, lp.z);
-                var pole = MakeBox(_worldRoot.transform, lp + Vector3.up * 3.1f, new Vector3(0.18f, 6.4f, 0.18f), rustMat);
-                pole.transform.rotation = Quaternion.Euler((i % 2 == 0 ? 11f : -9f), i * 45f, 6f);
+                if (phLamp != null)
+                {
+                    var lamp = Instantiate(phLamp, _worldRoot.transform);
+                    lamp.transform.position = lp;
+                    lamp.transform.rotation = Quaternion.Euler((i % 2 == 0 ? 7f : -6f), i * 45f, 4f);
+                    lamp.transform.localScale = Vector3.one * 1.15f;
+                }
+                else
+                {
+                    var pole = MakeBox(_worldRoot.transform, lp + Vector3.up * 3.1f, new Vector3(0.18f, 6.4f, 0.18f), rustMat);
+                    pole.transform.rotation = Quaternion.Euler((i % 2 == 0 ? 11f : -9f), i * 45f, 6f);
+                }
             }
 
             // Soft radial billowing crater smoke plumes (zero blocky spheres!)
@@ -756,6 +831,36 @@ namespace GhillieWars
                 plate.name = $"RangeTarget_{(int)d}";
                 ShootingTargets.Add(plate.transform);
             }
+        }
+
+        private void BuildSwampBoardwalks(Material woodMat)
+        {
+            var root = new GameObject("SwampBoardwalks");
+            root.transform.SetParent(_worldRoot.transform);
+            float waterY = CurrentMap.waterLevel + 0.32f;
+            for (int i = 0; i < 16; i++)
+            {
+                Vector3 p = new Vector3(-44f + i * 2.6f, waterY, 28f - i * 1.1f);
+                MakeBox(root.transform, p, new Vector3(2.55f, 0.16f, 1.85f), woodMat);
+                MakeBox(root.transform, p + new Vector3(-0.9f, -0.75f, -0.78f), new Vector3(0.18f, 1.5f, 0.18f), woodMat, false);
+                MakeBox(root.transform, p + new Vector3(0.9f, -0.75f, 0.78f), new Vector3(0.18f, 1.5f, 0.18f), woodMat, false);
+            }
+            BuildWoodenCabin(new Vector3(46f, Mathf.Max(waterY + 0.1f, SampleHeight(46f, -34f)), -34f), woodMat, woodMat, 0.9f);
+        }
+
+        private void SpawnPhotogrammetryProp(string id, Vector3 pos, float yawDeg, float scale)
+        {
+            var pf = GameConfig.LoadPhotogrammetryPrefab(id);
+            if (pf == null) return;
+            var go = Instantiate(pf, _worldRoot.transform);
+            go.name = $"PH_{id}";
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+            go.transform.localScale = Vector3.one * scale;
+            var bc = go.AddComponent<BoxCollider>();
+            bc.center = Vector3.up * 0.55f;
+            bc.size = new Vector3(1.4f, 1.1f, 0.9f);
+            CoverLedges.Add(new CoverLedge { position = pos + Vector3.up * (0.95f * scale), normal = Vector3.up, width = 2.0f * scale, topY = pos.y + 0.95f * scale });
         }
 
         private GameObject MakeBox(Transform parent, Vector3 localPos, Vector3 size, Material mat, bool solid = true)

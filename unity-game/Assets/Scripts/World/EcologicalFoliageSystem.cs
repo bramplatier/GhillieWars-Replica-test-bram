@@ -219,11 +219,13 @@ namespace GhillieWars
                 placedTrees++;
             }
 
-            // 2. Fallen Moss Logs & Weathered Tree Stumps (solid ballistic & movement cover!)
+            // 2. Real CC0 Photogrammetry Fallen Logs & Weathered Tree Stumps (Poly Haven dead_tree_trunk & tree_stump_01!)
             var mossPatchMat = GameConfig.CreateFoliageMaterial("ivy_moss_patch", new Color(0.76f, 0.84f, 0.68f), 0.28f, 0.25f);
             var leafPatchMat = GameConfig.CreateFoliageMaterial("dead_leaves_patch", new Color(0.84f, 0.76f, 0.66f), 0.28f, 0.22f);
             Mesh patchMesh = ProceduralMeshFactory.BuildGroundPatch(3.2f);
-            int logCount = map.id == "factory_desert" || map.id == "shooting_range" ? 4 : 26;
+            var phLog = GameConfig.LoadPhotogrammetryPrefab("dead_tree_trunk");
+            var phStump = GameConfig.LoadPhotogrammetryPrefab("tree_stump_01");
+            int logCount = map.id == "factory_desert" || map.id == "shooting_range" ? 4 : (map.id == "swamp" ? 36 : 28);
             for (int i = 0; i < logCount; i++)
             {
                 float a = (float)(rng.NextDouble() * Mathf.PI * 2f);
@@ -231,22 +233,39 @@ namespace GhillieWars
                 float lx = Mathf.Cos(a) * r, lz = Mathf.Sin(a) * r;
                 if (map.id == "destroyed_city" && Hypot(lx, lz) < 55f) continue;
                 float ly = world.SampleHeight(lx, lz);
-                if (ly < map.waterLevel + 0.5f) continue;
+                if (ly < map.waterLevel + (map.id == "swamp" ? -0.15f : 0.45f)) continue;
 
                 bool isLog = i % 3 != 0;
-                var go = new GameObject(isLog ? $"FallenLog_{i}" : $"Stump_{i}");
-                go.transform.SetParent(_staticFoliageRoot.transform);
-                go.transform.position = new Vector3(lx, ly - 0.08f, lz);
                 float yaw = (float)(rng.NextDouble() * 360f);
-                go.transform.rotation = Quaternion.Euler(0, yaw, 0);
-                var mf = go.AddComponent<MeshFilter>();
-                mf.sharedMesh = isLog
-                    ? ProceduralMeshFactory.BuildFallenLogMesh(3.8f + (float)rng.NextDouble() * 2.2f, 0.32f + (float)rng.NextDouble() * 0.14f, 40 + i % 5)
-                    : ProceduralMeshFactory.BuildTreeStumpMesh(0.75f + (float)rng.NextDouble() * 0.45f, 0.42f + (float)rng.NextDouble() * 0.2f, 50 + i % 5);
-                go.AddComponent<MeshRenderer>().sharedMaterial = barkMat;
-                var bc = go.AddComponent<BoxCollider>();
-                bc.size = isLog ? new Vector3(4.5f, 0.75f, 0.78f) : new Vector3(0.95f, 1.0f, 0.95f);
-                bc.center = new Vector3(0, isLog ? 0.34f : 0.48f, 0);
+                GameObject go;
+                GameObject phSrc = isLog ? phLog : phStump;
+                if (phSrc != null)
+                {
+                    go = Instantiate(phSrc, _staticFoliageRoot.transform);
+                    go.name = isLog ? $"PH_FallenLog_{i}" : $"PH_Stump_{i}";
+                    go.transform.position = new Vector3(lx, ly - 0.06f, lz);
+                    go.transform.rotation = Quaternion.Euler(0, yaw, 0);
+                    float sc = isLog ? (1.0f + (float)rng.NextDouble() * 0.5f) : (0.95f + (float)rng.NextDouble() * 0.45f);
+                    go.transform.localScale = Vector3.one * sc;
+                    var bc = go.AddComponent<BoxCollider>();
+                    bc.size = isLog ? new Vector3(3.4f, 0.75f, 0.85f) : new Vector3(0.95f, 1.0f, 0.95f);
+                    bc.center = new Vector3(0, isLog ? 0.35f : 0.45f, 0);
+                }
+                else
+                {
+                    go = new GameObject(isLog ? $"FallenLog_{i}" : $"Stump_{i}");
+                    go.transform.SetParent(_staticFoliageRoot.transform);
+                    go.transform.position = new Vector3(lx, ly - 0.08f, lz);
+                    go.transform.rotation = Quaternion.Euler(0, yaw, 0);
+                    var mf = go.AddComponent<MeshFilter>();
+                    mf.sharedMesh = isLog
+                        ? ProceduralMeshFactory.BuildFallenLogMesh(3.8f + (float)rng.NextDouble() * 2.2f, 0.32f + (float)rng.NextDouble() * 0.14f, 40 + i % 5)
+                        : ProceduralMeshFactory.BuildTreeStumpMesh(0.75f + (float)rng.NextDouble() * 0.45f, 0.42f + (float)rng.NextDouble() * 0.2f, 50 + i % 5);
+                    go.AddComponent<MeshRenderer>().sharedMaterial = barkMat;
+                    var bc = go.AddComponent<BoxCollider>();
+                    bc.size = isLog ? new Vector3(4.5f, 0.75f, 0.78f) : new Vector3(0.95f, 1.0f, 0.95f);
+                    bc.center = new Vector3(0, isLog ? 0.34f : 0.48f, 0);
+                }
 
                 world.SolidObstacles.Add(new SolidObstacle { center = new Vector3(lx, ly, lz), radius = isLog ? 1.4f : 0.6f, height = 0.9f, surface = "wood" });
                 world.CoverLedges.Add(new CoverLedge { position = new Vector3(lx, ly + 0.72f, lz), normal = Vector3.up, width = isLog ? 4.2f : 0.9f, topY = ly + 0.72f });
@@ -385,7 +404,8 @@ namespace GhillieWars
             _bushMats[0] = GameConfig.CreateFoliageMaterial("bramble_bush", new Color(0.80f, 0.85f, 0.74f), 0.34f, 0.22f);
             _bushMats[1] = GameConfig.CreateFoliageMaterial("thorn_shrub", new Color(0.82f, 0.80f, 0.70f), 0.34f, 0.20f);
             _bushMats[2] = GameConfig.CreateFoliageMaterial("bush_foliage", new Color(0.80f, 0.88f, 0.74f), 0.34f, 0.24f);
-            _bushMats[3] = GameConfig.CreateFoliageMaterial("sapling_pine", alpine ? new Color(0.86f, 0.92f, 0.96f) : new Color(0.78f, 0.86f, 0.74f), 0.34f, 0.22f);
+            // Use Poly Haven real photogrammetry grass_medium_01 (verified crisp!) alongside botanical ferns/bushes
+            if (GameConfig.TryGetPhotogrammetryMesh("grass_medium_01", out Mesh phGrM, out Material phGrMat)) { _grassMeshes[0] = phGrM; _grassMats[0] = phGrMat; }
         }
 
         public void SpawnSmokeCanister(Vector3 pos, float duration = 22f)
@@ -610,8 +630,10 @@ namespace GhillieWars
             Vector3 camPos = _cullCam.transform.position;
             Vector3 camFwd = _cullCam.transform.forward;
             float fovFactor = _cullCam.fieldOfView < 28f ? 1.85f : 1.0f; // extended draw distance when scoped!
-            float grassMaxDistSq = (118f * fovFactor) * (118f * fovFactor);
-            float bushMaxDistSq = (240f * fovFactor) * (240f * fovFactor);
+            int qTier = GameConfig.Profile?.settings?.qualityTier ?? 2;
+            float qMul = qTier == 0 ? 0.55f : (qTier == 1 ? 0.78f : (qTier == 2 ? 1.0f : 1.32f));
+            float grassMaxDistSq = (118f * fovFactor * qMul) * (118f * fovFactor * qMul);
+            float bushMaxDistSq = (240f * fovFactor * qMul) * (240f * fovFactor * qMul);
 
             Vector3 wind = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : new Vector3(2f, 0, 0.5f);
             float windMag = Mathf.Clamp(wind.magnitude, 0.5f, 9f);

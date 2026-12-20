@@ -347,6 +347,23 @@ namespace GhillieWars
             _exposure.fixedExposure.Override(studioMode ? 12.1f : _savedOutdoorEv);
         }
 
+        public void ApplyGraphicsQuality(int tier)
+        {
+            tier = Mathf.Clamp(tier, 0, 3);
+            if (_shadows != null)
+            {
+                _shadows.maxShadowDistance.Override(tier == 0 ? 110f : (tier == 1 ? 185f : (tier == 2 ? 280f : 420f)));
+                _shadows.cascadeShadowSplitCount.Override(tier == 0 ? 2 : (tier == 1 ? 3 : 4));
+            }
+            if (SunHDData != null)
+                SunHDData.SetShadowResolution(tier == 0 ? 1024 : (tier <= 2 ? 2048 : 4096));
+            if (_ssao != null) _ssao.intensity.Override(tier == 0 ? 0f : (tier == 1 ? 0.65f : 0.95f));
+            if (_contactShadows != null) _contactShadows.enable.Override(tier >= 1);
+            if (_ssr != null) _ssr.enabled.Override(tier >= 2);
+            if (_clouds != null) _clouds.enable.Override(tier >= 1);
+            if (_fog != null) _fog.enableVolumetricFog.Override(tier >= 1);
+        }
+
         private void ApplyNvgFilter()
         {
             if (_colorAdj == null) return;

@@ -1,40 +1,48 @@
-# Ghillie Wars — Replica (Native Unity 6 HDRP Edition + Web Reference)
+# Ghillie Wars — Replica (Native Unity 6 HDRP — Windows & Linux Omarchy + Web Reference)
 
-A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), now rebuilt as a **native Windows DirectX 12 Unity 6 HDRP (`6000.4.10f1`, HDRP 17) Edition** alongside the original browser/Three.js reference edition — **engineered for tense 5-player online hunts**.
+A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam ([App ID 5211690](https://store.steampowered.com/app/5211690/Ghillie_Wars/)), built as a **native cross-platform Unity 6 HDRP (`6000.4.10f1`, HDRP 17)** PC game for **Windows x64 (DirectX 12 / Vulkan)** and **Linux x86_64 — Omarchy / Arch + Hyprland (Native Vulkan)** alongside the original Three.js browser reference — **engineered for tense 5-player online hunts** with real **CC0 Poly Haven photogrammetry PBR textures & 3D models**, authoritative lag-compensated hit validation, 3D audio occlusion, and `Low / Medium / High / Ultra` graphics settings.
 
 > *"Equip the environment. Hold still. Take the shot."*
 
-## Native Unity 6 HDRP Showcase (`144 FPS` on RTX 3060 Ti · DX12 · 0 Shader Errors)
+## Native Unity 6 HDRP + Poly Haven Photogrammetry Showcase (`124 FPS` on RTX 3060 Ti · 0 Shader Errors)
 
-| Forest Ravine — HDRP Volumetric Morning God Rays & Tall Grass | Prone 5-Zone Woodland Ghillie Concealment & Flattened Grass |
+| Forest Ravine — Photogrammetry Forest Floor & Morning God Rays | Prone 5-Zone Woodland Ghillie (Slope-Aligned IK & Flattened Grass) |
 | :---: | :---: |
 | ![Unity HDRP Forest Morning](assets/screenshots/unity/01_forest_ravine_morning.png) | ![Unity HDRP Prone Ghillie](assets/screenshots/unity/02_forest_prone_ghillie_conceal.png) |
 
-| Destroyed City — Enterable Ruins, Truck Wrecks & LOS-Blocking Smoke | Snow Mountains — Mil-Dot Scope, Live Rangefinder & Snowfall |
+| Destroyed City — Photogrammetry Barriers, Crates, Wrecks & Smoke | Snow Mountains — Photogrammetry Snow, Mil-Dot Scope & Rangefinder |
 | :---: | :---: |
 | ![Unity HDRP Destroyed City Smoke](assets/screenshots/unity/03_destroyed_city_smoke.png) | ![Unity HDRP Snow Scope](assets/screenshots/unity/04_snow_mountains_scope.png) |
 
-| Outdoor 3D Ghillie & Rifle Customize Studio (5 Zones × 13 Camos) | Main Menu & 5-Player Online Lobby over Live HDRP Valley |
+| New Map: Misty Swamp — Marsh Ferns, Reeds, Moss Rocks & Mist | Outdoor 3D Ghillie & Rifle Customize Studio (5 Zones × 13 Camos) |
 | :---: | :---: |
-| ![Unity HDRP Customize Studio](assets/screenshots/unity/05_customize_studio_ghillie.png) | ![Unity HDRP Main Menu](assets/screenshots/unity/06_main_menu_lobby.png) |
+| ![Unity HDRP Misty Swamp](assets/screenshots/unity/07_misty_swamp_photogrammetry.png) | ![Unity HDRP Customize Studio](assets/screenshots/unity/05_customize_studio_ghillie.png) |
 
-### Unity 6 HDRP Edition Highlights (`unity-game/`)
-- **Native HDRP 17 Rendering (DirectX 12):** Physically Based Sky, Volumetric Clouds, Volumetric Fog with directional god-ray scattering, GTAO (`ScreenSpaceAmbientOcclusion`), Contact Shadows, Screen-Space Reflections (water & rain), Temporal Anti-Aliasing, and ACES Filmic Tonemapping.
-- **1024×1024 PBR Assets & Native Unity Terrain (`scripts/generate-unity-assets.mjs`):** 56 deterministic 1024px textures (11 seamless Albedo + Normal + packed HDRP `MaskMap` [`R=Metallic, G=AO, B=Detail, A=Smoothness`] triplets + 19 alpha-cutout botanical/ghillie cards + `water_normals`, `smoke_puff`, `scope_vignette`, `footprint_decal`) and 31 spatial 44.1kHz WAVs.
-- **Interactive Ecological Foliage (`EcologicalFoliageSystem.cs`):** GPU-instanced multi-species grass, ferns, brambles, thorn shrubs, young pine saplings, cattail reeds, branching 11-tier pines & oaks, fallen logs, stumps, and rock-edge overgrowth. Up to **5 snipers** bend & flatten grass (recovering over ~22s), shake bushes with soft movement drag + rustle/twig snaps, stamp snow/mud footprints, and hide behind true optical LOS-blocking thickets and `[4]` Smoke Canisters.
-- **Multi-Layer 5-Zone Ghillie & Genuine Concealment:** Customize Head, Body, Hands, Legs & Feet across all **13 camo patterns** (`camoConfig.json`), camo-matched rifle foliage wraps, 4 sniper rifles (`M24 SWS`, `M40A3`, `VZ54`, `VSS Vintorez`), rain wetness, and multi-factor concealment (`ConcealmentSystem.cs`, capped fairly at `94%`, zero UAV/wallhacks).
-- **Complete Tactical Movement & Ballistics:** Stand, Crouch (`C`), Kneel (`X`), Prone (`Z`), slow/fast/directional crawl, Prone Roll (`Q/E`), Vault (`Space`), Climbable Ladders, auto `BIPOD`/`BRACED`, Freelook (`Alt`), Binoculars (`B`), variable zoom (`4x/8x/12x`), zeroing (`100m–1609m`), gravity bullet drop + quadratic drag + wind drift, breath inhale/exhale, `[3]` Distraction Stone, `[4]` LOS-blocking Smoke Canister, supersonic vapor wake & skippable slow-mo Bullet Cam.
-- **Native 5-Player Online Multiplayer (`UnityMultiplayerClient.cs`):** Direct C# `ClientWebSocket` speaking the exact protocol of `server/multiplayerServer.mjs` (`ws://localhost:3001/ws`) — rooms, server browser, room codes, ready status, 20Hz player sync, `env_event` relay, PvP hits, spectator mode, `Tab`/`F1` scoreboard, `Enter` chat, reconnect tokens, and post-round 3-map voting.
-- **8 Maps & 6 Modes + Fair Progression:** `Forest Ravine`, `Meadows`, `Snow Mountains`, `Factory Desert`, `Coast & Dunes`, `Destroyed City`, `Training Clearing`, and `1-Mile Shooting Range` across Battle Royale (Sniper Hunt), Team Snipers (2v3), Hide & Seek, Deathmatch, Target Hunt & Range — with persisted XP/levels, stats, achievements, 3 loadout presets & match history (zero pay-to-win).
+| Main Menu (10 Maps · Settings · 5P Online Lobby · Stats) |
+| :---: |
+| ![Unity HDRP Main Menu](assets/screenshots/unity/06_main_menu_lobby.png) |
 
-### Quick Start — Native Unity 6 HDRP Edition
-- **Play Solo (already built locally on `D:`):** Double-click **`play-unity.bat`** (runs `unity-game\Builds\GhillieWars.exe`).
-- **Host / Play 5-Player Online:** Double-click **`play-unity-5p.bat`** (starts `server/multiplayerServer.mjs` on `ws://localhost:3001/ws` and opens `GhillieWars.exe` — click **5P ONLINE LOBBY → CONNECT → CREATE 5P ROOM**).
-- **Rebuild from Unity 6 (`6000.4+`):**
+### Cross-Platform Realism Overhaul Highlights (`unity-game/`)
+- **Windows x64 (DX12 / Vulkan) + Linux Omarchy x86_64 (Native Vulkan):** Native binaries for both Windows (`unity-game/Builds/Windows/GhillieWars.exe`) and **Omarchy Linux / Arch + Hyprland** (`unity-game/Builds/Linux/GhillieWars.x86_64`), with dedicated launchers (`play-unity.bat`, `play-unity-5p.bat`, `play-linux-omarchy.sh`, `play-linux-omarchy-5p.sh`) and [docs/LINUX_OMARCHY_GUIDE.md](docs/LINUX_OMARCHY_GUIDE.md).
+- **Real CC0 Photogrammetry PBR Assets (*Powered by [Poly Haven](https://polyhaven.com)*):** 11 photoscanned seamless PBR ground/surface sets (`forest_floor`, `leafy_grass`, `mud_forest`, `mossy_rock`, `snow_02`, `coast_sand_01`, `concrete_floor_worn_001`, `rubble`, `bark_brown_01`, `wood_planks_dirt`, `rusty_metal_02`) auto-packed into Unity HDRP `MaskMap`s + 9 real CC0 photogrammetry 3D FBX models (`boulder_01`, `rock_moss_set_01`, `dead_tree_trunk`, `tree_stump_01`, `grass_medium_01`, `concrete_road_barrier`, `old_military_crate`, `Barrel_01`, `street_lamp_01`).
+- **Native HDRP 17 Rendering & Live Graphics Settings (`Low / Medium / High / Ultra`):** Physically Based Sky, Volumetric Clouds, Volumetric Fog god rays, GTAO, Contact Shadows, SSR, TAA, ACES Tonemapping — configurable live in the **SETTINGS** tab alongside FOV, mouse sensitivity, master volume, and 3D Audio Occlusion.
+- **Interactive Ecological Foliage & 10 Tactical Maps:** `Forest Ravine`, `Meadows`, `Snow Mountains`, `Factory Desert`, `Coast & Dunes`, `Destroyed City`, **`Misty Swamp`**, **`Rocky Mountains`**, `Training Clearing`, and `1-Mile Shooting Range`. Up to 5 snipers flatten/bend grass (~22s recovery), rustle/snap bushes, stamp snow/mud tracks, and hide behind true optical LOS-blocking thickets and `[4]` Smoke Canisters.
+- **Sculpted 5-Zone Ghillie Rig, Slope-Conforming Prone IK & 3D Audio Occlusion:** Articulated limbs, chest rig & draped hood/mantle, hillside normal-conforming prone alignment, raycast LowPass wall/hill audio occlusion + environmental reverb zones (`Forest`, `Alley`, `Mountains`, `Plain`), and realistic stepped ballistics + bullet cam.
+- **Authoritative Lag-Compensated 5-Player Server (`server/multiplayerServer.mjs`):** Cross-play between Windows, Omarchy Linux, and browser clients with RTT `ping`/`pong`, 1.5s rolling position history buffers, server-side rewind hit validation (`verifyLagCompensatedHit`), anti-spoof rejection, room codes, server browser, map voting, spectator mode & reconnect tokens.
+
+### Quick Start — Windows & Linux Omarchy
+- **Windows Solo:** Double-click **`play-unity.bat`**
+- **Windows 5P Online Host:** Double-click **`play-unity-5p.bat`**
+- **Linux / Omarchy Solo (Vulkan):** `chmod +x play-linux-omarchy.sh && ./play-linux-omarchy.sh`
+- **Linux / Omarchy 5P Online Host:** `chmod +x play-linux-omarchy-5p.sh && ./play-linux-omarchy-5p.sh`
+- **Research & Omarchy Docs:**
+  - [docs/TECHNICAL_RESEARCH_AND_OVERHAUL_PLAN.md](docs/TECHNICAL_RESEARCH_AND_OVERHAUL_PLAN.md) — Full audit, 7-engine comparison matrix, rendering/physics/multiplayer research & asset plan
+  - [docs/LINUX_OMARCHY_GUIDE.md](docs/LINUX_OMARCHY_GUIDE.md) — Arch/Omarchy Vulkan drivers, Hyprland `windowrulev2` rules & cross-play guide
+- **Rebuild Both Platforms in Unity 6 (`6000.4+` with Windows & Linux Build Support):**
   ```bash
-  node scripts/generate-unity-assets.mjs   # Regenerate all 56 HDRP textures + copy 31 WAVs & configs
+  node scripts/fetch-polyhaven-assets.mjs   # Fetch CC0 Poly Haven photogrammetry PBR sets & FBX models
   ```
-  Then open `unity-game/` in Unity 6 and click **Ghillie Wars → Build All (Import, Materials, Scene & Windows .exe)** (or headless CLI `-executeMethod GhillieWarsBuilder.BuildAll`).
+  Then open `unity-game/` in Unity 6 and click **Ghillie Wars → Build Cross-Platform All (Photogrammetry + Windows .exe + Linux Omarchy Vulkan)**.
 
 ---
 

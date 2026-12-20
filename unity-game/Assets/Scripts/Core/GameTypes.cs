@@ -8,7 +8,18 @@ namespace GhillieWars
     public enum WeatherType { Clear, Overcast, Mist, Rain, HeavyRain, Snow }
     public enum TimeOfDayType { Morning, Day, Overcast, Dusk, Night }
     public enum GameModeType { BattleRoyale, TeamSnipers, HideSeek, Deathmatch, TargetHunt, ShootingRange }
-    public enum AppScreen { MainMenu, Playing, Customize, Pause, MatchOver }
+    public enum AppScreen { MainMenu, Playing, Customize, Pause, MatchOver, Settings }
+
+    [Serializable]
+    public class GraphicsSettingsData
+    {
+        public int qualityTier = 2; // 0=Low, 1=Medium, 2=High, 3=Ultra
+        public float fov = 68f;
+        public float mouseSensitivity = 1.0f;
+        public float masterVolume = 0.85f;
+        public float foliageDensity = 1.0f;
+        public bool audioOcclusion = true;
+    }
 
     [Serializable]
     public class TrinketDef
@@ -181,6 +192,10 @@ namespace GhillieWars
                     return new CamoLoadout { head = "sand", body = "dry_grass", hands = "sand", legs = "sand", feet = "sand" };
                 case "destroyed_city":
                     return new CamoLoadout { head = "urban_rubble", body = "urban_rubble", hands = "concrete", legs = "urban_rubble", feet = "stone" };
+                case "swamp":
+                    return new CamoLoadout { head = "forest_moss", body = "mud_bark", hands = "forest_moss", legs = "mud_bark", feet = "mud_bark" };
+                case "rocky_mountains":
+                    return new CamoLoadout { head = "stone", body = "stone", hands = "stone", legs = "forest_dirt", feet = "stone" };
                 default:
                     return new CamoLoadout { head = "bramble_brush", body = "forest_moss", hands = "bramble_brush", legs = "forest_moss", feet = "mud_bark" };
             }
@@ -228,6 +243,7 @@ namespace GhillieWars
         public List<LoadoutSlot> slots = new List<LoadoutSlot>();
         public List<string> unlockedAchievements = new List<string>();
         public List<MatchHistoryEntry> history = new List<MatchHistoryEntry>();
+        public GraphicsSettingsData settings = new GraphicsSettingsData();
     }
 
     public struct ConcealmentBreakdown

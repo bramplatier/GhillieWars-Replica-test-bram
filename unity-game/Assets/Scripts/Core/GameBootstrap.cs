@@ -57,6 +57,8 @@ namespace GhillieWars
 
         private void Start()
         {
+            HDRPWeatherController.Instance?.ApplyGraphicsQuality(GameConfig.Profile.settings.qualityTier);
+            AudioListener.volume = GameConfig.Profile.settings.masterVolume;
             PreviewMenuBackdrop(SelectedMapId);
             if (_isQaMode)
             {
