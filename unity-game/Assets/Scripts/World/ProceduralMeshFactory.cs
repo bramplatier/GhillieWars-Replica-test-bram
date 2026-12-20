@@ -292,33 +292,38 @@ namespace GhillieWars
                 var barkTris = new List<int>();
                 var leafTris = new List<int>();
 
-                Vector3 fork = new Vector3(0.15f, height * 0.44f, -0.1f);
-                AddTaperedCylinder(verts, norms, uvs, cols, barkTris, Vector3.zero, fork, trunkRadius, trunkRadius * 0.56f, 9, 5, 0.2f, rng);
+                Vector3 fork = new Vector3(0.15f, height * 0.38f, -0.1f);
+                AddTaperedCylinder(verts, norms, uvs, cols, barkTris, Vector3.zero, fork, trunkRadius * 1.12f, trunkRadius * 0.56f, 9, 5, 0.2f, rng);
 
-                int limbs = 6;
+                int limbs = 8;
                 for (int i = 0; i < limbs; i++)
                 {
-                    float ang = (i / (float)limbs) * Mathf.PI * 2f + (float)(rng.NextDouble() * 0.45);
-                    float spread = 3.2f + (float)rng.NextDouble() * 1.9f;
-                    float up = height * (0.42f + (float)rng.NextDouble() * 0.24f);
-                    Vector3 tip = fork + new Vector3(Mathf.Cos(ang) * spread, up, Mathf.Sin(ang) * spread);
-                    AddTaperedCylinder(verts, norms, uvs, cols, barkTris, fork, tip, trunkRadius * 0.34f, 0.08f, 6, 3, 0.25f, rng);
+                    float ang = (i / (float)limbs) * Mathf.PI * 2f + (float)(rng.NextDouble() * 0.42);
+                    bool lowerTier = (i % 2 == 0);
+                    float spread = (lowerTier ? 3.8f : 2.9f) + (float)rng.NextDouble() * 1.8f;
+                    float up = height * ((lowerTier ? 0.32f : 0.52f) + (float)rng.NextDouble() * 0.22f);
+                    Vector3 limbBase = Vector3.Lerp(fork * 0.85f, fork, lowerTier ? 0.2f : 1.0f);
+                    Vector3 tip = limbBase + new Vector3(Mathf.Cos(ang) * spread, up, Mathf.Sin(ang) * spread);
+                    AddTaperedCylinder(verts, norms, uvs, cols, barkTris, limbBase, tip, trunkRadius * 0.34f, 0.08f, 6, 3, 0.25f, rng);
 
-                    // 4 layered leafy foliage clusters around each limb tip
-                    for (int c = 0; c < 4; c++)
+                    // 7 lush overlapping leafy foliage clusters per limb (eliminates sparse stick silhouettes!)
+                    for (int c = 0; c < 7; c++)
                     {
-                        Vector3 jitter = new Vector3((float)(rng.NextDouble() - 0.5) * 2.1f, (float)(rng.NextDouble() - 0.35) * 1.6f, (float)(rng.NextDouble() - 0.5) * 2.1f);
-                        Quaternion r1 = Quaternion.Euler((float)(rng.NextDouble() * 55f - 27f), (float)(rng.NextDouble() * 360f), 0f);
-                        float s = 2.6f + (float)rng.NextDouble() * 1.3f;
-                        AddTreeFoliageCard(verts, norms, uvs, cols, leafTris, tip + jitter, r1, s, s * 0.9f, 0.85f);
+                        float along = Mathf.Lerp(0.45f, 1.08f, c / 6f);
+                        Vector3 anchor = Vector3.Lerp(limbBase, tip, along);
+                        Vector3 jitter = new Vector3((float)(rng.NextDouble() - 0.5) * 2.4f, (float)(rng.NextDouble() - 0.35) * 1.7f, (float)(rng.NextDouble() - 0.5) * 2.4f);
+                        Quaternion r1 = Quaternion.Euler((float)(rng.NextDouble() * 64f - 32f), (float)(rng.NextDouble() * 360f), 0f);
+                        float s = 2.8f + (float)rng.NextDouble() * 1.55f;
+                        AddTreeFoliageCard(verts, norms, uvs, cols, leafTris, anchor + jitter, r1, s, s * 0.92f, Mathf.Lerp(0.76f, 0.98f, along));
                     }
                 }
-                // Central crown canopy cards
-                for (int c = 0; c < 6; c++)
+                // Full domed central crown fill (12 lush overlapping cards)
+                for (int c = 0; c < 12; c++)
                 {
-                    Vector3 p = new Vector3((float)(rng.NextDouble() - 0.5) * 2.8f, height * (0.76f + (float)rng.NextDouble() * 0.22f), (float)(rng.NextDouble() - 0.5) * 2.8f);
-                    Quaternion r = Quaternion.Euler((float)(rng.NextDouble() * 50f - 25f), c * 60f, 0f);
-                    AddTreeFoliageCard(verts, norms, uvs, cols, leafTris, p, r, 3.4f, 3.0f, 1.0f);
+                    Vector3 p = new Vector3((float)(rng.NextDouble() - 0.5) * 4.2f, height * (0.64f + (float)rng.NextDouble() * 0.34f), (float)(rng.NextDouble() - 0.5) * 4.2f);
+                    Quaternion r = Quaternion.Euler((float)(rng.NextDouble() * 58f - 29f), c * 30f, 0f);
+                    float cs = 3.2f + (float)rng.NextDouble() * 1.2f;
+                    AddTreeFoliageCard(verts, norms, uvs, cols, leafTris, p, r, cs, cs * 0.88f, 0.96f);
                 }
 
                 var mesh = new Mesh { subMeshCount = 2 };

@@ -25,12 +25,13 @@ namespace GhillieWars
         {
             "bipod_deploy", "birds_ambient", "bolt_close", "bolt_cycle", "bolt_open",
             "brass_clink", "breath_exhale", "breath_inhale", "bullet_whizz", "bush_rustle",
-            "footstep_grass", "footstep_leaves", "footstep_metal", "footstep_mud", "footstep_sand",
-            "footstep_snow", "footstep_stone", "footstep_water", "footstep_wood", "headshot_confirm",
-            "hit_confirm", "m40_shot", "mag_in", "mag_out", "pebble_clink", "rain_loop",
-            "ribbon_chime", "rifle_echo_urban", "rifle_shot", "rifle_suppressed", "scope_click",
-            "smoke_hiss", "trinket_find", "twig_snap", "uav_ping", "vault_cloth", "vz54_shot",
-            "waterfall_loop"
+            "flare_ignite", "flyover_distant", "footstep_grass", "footstep_leaves", "footstep_metal",
+            "footstep_mud", "footstep_sand", "footstep_snow", "footstep_stone", "footstep_water",
+            "footstep_wood", "headshot_confirm", "heartbeat_thump", "hit_confirm", "m40_shot",
+            "mag_in", "mag_out", "pebble_clink", "rain_loop", "ribbon_chime", "rifle_echo_urban",
+            "rifle_shot", "rifle_suppressed", "scope_click", "smoke_hiss", "thunder_roll",
+            "trinket_find", "twig_snap", "uav_ping", "vault_cloth", "vz54_shot",
+            "waterfall_loop", "wood_penetration"
         };
 
         private void Awake()

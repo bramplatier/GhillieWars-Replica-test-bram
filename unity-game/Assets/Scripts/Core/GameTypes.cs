@@ -221,6 +221,7 @@ namespace GhillieWars
         public bool suppressor = true;
         public bool bipod = true;
         public string finishId = "standard";
+        public string reticleId = "mildot"; // "mildot", "pso1", "night_cross"
     }
 
     [Serializable]

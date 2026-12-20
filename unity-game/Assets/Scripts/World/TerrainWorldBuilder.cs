@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.HighDefinition;
 
 namespace GhillieWars
 {
@@ -8,6 +9,70 @@ namespace GhillieWars
         public Vector3 start;
         public Vector3 end;
         public float width;
+    }
+
+    // Marks cover meshes that high-velocity sniper rounds (7.62 NATO) can penetrate with energy loss & splinters!
+    public class PenetrableCover : MonoBehaviour
+    {
+        public string materialType = "wood";
+        public float thicknessMeters = 0.34f;
+    }
+
+    // Physical 3D cloth wind-indicator ribbon mounted on landmarks so snipers visually read crosswind!
+    public class WindRibbonFlag : MonoBehaviour
+    {
+        private Transform[] _segs;
+        private float _phase;
+
+        public static WindRibbonFlag Create(Transform parent, Vector3 worldPos, Color fabricColor)
+        {
+            var root = new GameObject("TacticalWindRibbon");
+            root.transform.SetParent(parent, false);
+            root.transform.position = worldPos;
+            var flag = root.AddComponent<WindRibbonFlag>();
+            flag._phase = (worldPos.x * 0.31f + worldPos.z * 0.19f);
+            flag._segs = new Transform[4];
+
+            var mat = GameConfig.CreateSolidColorMaterial(fabricColor, 0.18f, 0f);
+            Transform prev = root.transform;
+            for (int i = 0; i < 4; i++)
+            {
+                var piv = new GameObject($"Seg_{i}").transform;
+                piv.SetParent(prev, false);
+                piv.localPosition = i == 0 ? Vector3.zero : new Vector3(0f, 0f, 0.30f);
+
+                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(strip.GetComponent<Collider>());
+                strip.transform.SetParent(piv, false);
+                strip.transform.localPosition = new Vector3(0f, 0f, 0.15f);
+                strip.transform.localScale = new Vector3(0.018f, Mathf.Lerp(0.18f, 0.10f, i / 3f), 0.31f);
+                strip.GetComponent<MeshRenderer>().sharedMaterial = mat;
+                flag._segs[i] = piv;
+                prev = piv;
+            }
+            return flag;
+        }
+
+        private void Update()
+        {
+            if (_segs == null) return;
+            Vector3 wind = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : new Vector3(2f, 0, 0.5f);
+            float spd = wind.magnitude;
+            Vector3 dir = spd > 0.05f ? wind / spd : Vector3.right;
+            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            // Droop downward in light breeze, stretch straight horizontal in strong alpine wind!
+            float liftAngle = Mathf.Lerp(56f, 4f, Mathf.Clamp01(spd / 5.5f));
+            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.Euler(liftAngle, yaw, 0f), Mathf.Min(1f, Time.deltaTime * 4f));
+
+            float freq = 3.2f + spd * 2.1f;
+            float amp = 6f + spd * 3.8f;
+            for (int i = 0; i < _segs.Length; i++)
+            {
+                float w = Mathf.Sin(Time.time * freq - i * 1.15f + _phase) * amp * (0.55f + i * 0.25f);
+                float pitch = Mathf.Cos(Time.time * (freq * 0.72f) - i * 0.85f + _phase) * (amp * 0.35f);
+                _segs[i].localRotation = Quaternion.Euler(pitch, w, 0f);
+            }
+        }
     }
 
     // Bespoke hand-crafted world & terrain builder for Ghillie Wars' 3 Master Maps:
@@ -227,6 +292,11 @@ namespace GhillieWars
                 tl.tileSize = new Vector2(i == 2 ? 10f : 7.2f, i == 2 ? 10f : 7.2f);
                 tl.smoothness = 0.16f;
                 tl.metallic = 0f;
+                // Keep Meadow countryside lush European green instead of sunlit bleached tan on distant slopes!
+                if (map.id == "meadow_countryside" && i == 0)
+                    tl.diffuseRemapMax = new Vector4(0.68f, 0.86f, 0.56f, 1f);
+                else if (map.id == "meadow_countryside" && i == 1)
+                    tl.diffuseRemapMax = new Vector4(0.60f, 0.76f, 0.50f, 1f);
                 tl.maskMapRemapMin = new Vector4(0f, 0.35f, 0f, 0.02f);
                 tl.maskMapRemapMax = new Vector4(0.08f, 1.0f, 1.0f, layerTex[i] == "terrain_mud" ? 0.38f : 0.18f);
                 layers[i] = tl;
@@ -334,6 +404,10 @@ namespace GhillieWars
 
             if (map.hasWaterfall)
             {
+                // HDRP LocalVolumetricFog hugging ONLY the river valley & waterfall cove (ridges stay razor crisp!)
+                CreateRiverLocalFog(new Vector3(-18f, map.waterLevel + 4.5f, 0f), new Vector3(46f, 11f, 145f), 46f, new Color(0.84f, 0.90f, 0.90f));
+                CreateRiverLocalFog(new Vector3(-48f, map.waterLevel + 6.0f, 18f), new Vector3(36f, 14f, 38f), 28f, new Color(0.88f, 0.94f, 0.96f));
+
                 var wf = new GameObject("Waterfall_Mist");
                 wf.transform.SetParent(_worldRoot.transform);
                 wf.transform.position = new Vector3(-48f, map.waterLevel + 4.8f, 18f);
@@ -422,40 +496,56 @@ namespace GhillieWars
                     CoverLedges.Add(new CoverLedge { position = new Vector3(bx, by + rad * 0.9f, bz), normal = Vector3.up, width = rad * 1.5f, topY = by + rad * 0.9f });
             }
 
-            // 2. Hand-Crafted Tactical Landmarks per Master Map
+            // 2. Hand-Crafted Tactical Landmarks + Physical 3D Wind Indicator Flags per Master Map
             switch (map.id)
             {
                 case "dense_forest":
                     BuildWatchtower(new Vector3(68f, SampleHeight(68f, -52f), -52f), woodMat, false, snowRockMat);
                     BuildWoodenCabin(new Vector3(-34f, SampleHeight(-34f, -44f), -44f), woodMat, rockMat, 1.08f, false, snowRockMat);
                     BuildWoodenRiverBridge(new Vector3(-18f, map.waterLevel + 0.85f, 0f), woodMat);
+                    WindRibbonFlag.Create(_worldRoot.transform, new Vector3(68f + 3.2f, SampleHeight(68f, -52f) + 11.4f, -52f + 3.2f), new Color(0.76f, 0.22f, 0.16f));
+                    WindRibbonFlag.Create(_worldRoot.transform, new Vector3(-12f, map.waterLevel + 2.3f, 1.5f), new Color(0.74f, 0.42f, 0.16f));
                     SpawnPhotogrammetryProp("old_military_crate", new Vector3(-28f, SampleHeight(-28f, -41f), -41f), 28f, 1.35f);
                     SpawnPhotogrammetryProp("Barrel_01", new Vector3(-26f, SampleHeight(-26f, -39f), -39f), 10f, 1.25f);
                     SpawnPhotogrammetryProp("old_military_crate", new Vector3(64f, SampleHeight(64f, -49f), -49f), -18f, 1.3f);
                     break;
 
                 case "meadow_countryside":
-                    // Abandoned countryside timber barn + hayloft + military crates & barrels
                     BuildWoodenCabin(new Vector3(38f, SampleHeight(38f, -32f), -32f), woodMat, rockMat, 1.48f, false, snowRockMat);
+                    WindRibbonFlag.Create(_worldRoot.transform, new Vector3(38f, SampleHeight(38f, -32f) + 7.2f, -32f + 4.8f), new Color(0.80f, 0.24f, 0.16f));
+                    WindRibbonFlag.Create(_worldRoot.transform, new Vector3(-18f, SampleHeight(-18f, -16f) + 1.25f, -16f), new Color(0.82f, 0.62f, 0.18f));
                     SpawnPhotogrammetryProp("old_military_crate", new Vector3(31f, SampleHeight(31f, -27f), -27f), 22f, 1.38f);
                     SpawnPhotogrammetryProp("Barrel_01", new Vector3(29f, SampleHeight(29f, -25f), -25f), 0f, 1.28f);
                     SpawnPhotogrammetryProp("old_military_crate", new Vector3(-62f, SampleHeight(-62f, 32f), 32f), -45f, 1.32f);
-                    // Three weathered dry-stone farm walls for tactical bracing & elevation sightlines
                     BuildStoneWall(new Vector3(-68f, 0f, 36f), 28f, 22f, rockMat);
                     BuildStoneWall(new Vector3(54f, 0f, 62f), 24f, -35f, rockMat);
                     BuildStoneWall(new Vector3(-18f, 0f, -48f), 22f, 8f, rockMat);
-                    // Wooden split-rail pasture fences along hedgerow lines!
                     foreach (var hr in HedgerowLines) BuildSplitRailFence(hr.start, hr.end, woodMat);
                     break;
 
                 case "snow_mountain":
                     BuildWoodenCabin(new Vector3(-38f, SampleHeight(-38f, 54f), 54f), woodMat, rockMat, 1.32f, true, snowRockMat);
                     BuildWatchtower(new Vector3(52f, SampleHeight(52f, -48f), -48f), woodMat, true, snowRockMat);
+                    WindRibbonFlag.Create(_worldRoot.transform, new Vector3(52f + 3.2f, SampleHeight(52f, -48f) + 11.4f, -48f + 3.2f), new Color(0.86f, 0.20f, 0.14f));
+                    WindRibbonFlag.Create(_worldRoot.transform, new Vector3(-38f, SampleHeight(-38f, 54f) + 6.4f, 54f + 4.2f), new Color(0.86f, 0.20f, 0.14f));
                     SpawnPhotogrammetryProp("old_military_crate", new Vector3(-32f, SampleHeight(-32f, 50f), 50f), 34f, 1.35f);
                     SpawnPhotogrammetryProp("Barrel_01", new Vector3(-30f, SampleHeight(-30f, 52f), 52f), 0f, 1.25f);
                     SpawnPhotogrammetryProp("old_military_crate", new Vector3(48f, SampleHeight(48f, -44f), -44f), -26f, 1.32f);
                     break;
             }
+        }
+
+        private void CreateRiverLocalFog(Vector3 pos, Vector3 size, float mfp, Color albedo)
+        {
+            var go = new GameObject("HDRP_LocalRiverMist");
+            go.transform.SetParent(_worldRoot.transform, false);
+            go.transform.position = pos;
+            var lvf = go.AddComponent<LocalVolumetricFog>();
+            lvf.parameters.size = size;
+            lvf.parameters.meanFreePath = mfp;
+            lvf.parameters.albedo = albedo;
+            lvf.parameters.positiveFade = new Vector3(0.42f, 0.55f, 0.35f);
+            lvf.parameters.negativeFade = new Vector3(0.42f, 0.25f, 0.35f);
         }
 
         private void BuildWoodenRiverBridge(Vector3 pos, Material woodMat)
@@ -595,6 +685,12 @@ namespace GhillieWars
             go.transform.localScale = size;
             go.GetComponent<MeshRenderer>().sharedMaterial = mat;
             if (!solid) Destroy(go.GetComponent<Collider>());
+            else if (parent != null && (parent.name == "Cabin" || parent.name == "Watchtower" || parent.name == "WoodenFootbridge" || parent.name == "SplitRailFence"))
+            {
+                var pen = go.AddComponent<PenetrableCover>();
+                pen.materialType = "wood";
+                pen.thicknessMeters = Mathf.Min(size.x, Mathf.Min(size.y, size.z));
+            }
             return go;
         }
     }

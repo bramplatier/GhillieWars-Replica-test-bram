@@ -113,10 +113,14 @@ namespace GhillieWars
             report["concealment_mismatch_stand"] = cMismatchStand.total;
             report["concealment_check_passed"] = cMatchProne.total > cMismatchStand.total + 0.30f && cMatchProne.total <= 0.941f;
 
-            // SHOT 4: 3rd-person sunlit Prone Sniper in sculpted BDU cloth + woodland ghillie nestled in lush ferns & grass!
+            // SHOT 4: 3rd-person sunlit Prone Sniper in sculpted BDU cloth + woodland ghillie + triggered Perimeter Tripwire Flare!
             HDRPWeatherController.Instance.ApplyEnvironment(forestMap, TimeOfDayType.Day, WeatherType.Clear, 0.7f);
             Vector3 pronePos = new Vector3(16f, TerrainWorldBuilder.Instance.SampleHeight(16f, -14f), -14f);
             _game.LocalPlayer.ForcePoseForQA(pronePos, -125f, 5f, Stance.Prone, false, true);
+            Vector3 flarePos = new Vector3(11f, TerrainWorldBuilder.Instance.SampleHeight(11f, -18f), -18f);
+            EcologicalFoliageSystem.Instance.PlantTripwireFlare("local", flarePos, 20f);
+            EcologicalFoliageSystem.Instance.TriggerTripwireFlareAt(0);
+            report["tripwire_flare_planted"] = EcologicalFoliageSystem.Instance.ActiveTripwireCount > 0;
             yield return WaitFrames(10);
             report["flattened_grass_instances"] = EcologicalFoliageSystem.Instance.ActiveFlattenedGrassCount;
             yield return Capture("04_dense_forest_prone_ghillie.png");
@@ -162,12 +166,19 @@ namespace GhillieWars
             }
             yield return Capture("03_snow_mountain_scope.png");
 
-            // Ballistics Drop & Wind Verification
+            // Ballistics Drop, Wind & Live DOPE Card Solver Verification
             Vector3 pNoWind = BallisticsSystem.SimulatePoint(Vector3.zero, Vector3.forward * 790f, Vector3.zero, 1.0f);
             Vector3 pCrossWind = BallisticsSystem.SimulatePoint(Vector3.zero, Vector3.forward * 790f, Vector3.right * 6f, 1.0f);
+            BallisticsSystem.ComputeDopeHoldMils(790f, 100f, 400f, 5.0f, out float dopeDrop400, out float dopeWind400);
             report["ballistics_1s_drop_m"] = -pNoWind.y;
             report["ballistics_1s_wind_drift_m"] = pCrossWind.x;
+            report["dope_400m_drop_mils"] = dopeDrop400;
+            report["dope_400m_wind_mils"] = dopeWind400;
+            report["dope_solver_passed"] = dopeDrop400 > 1.2f && dopeWind400 > 0.25f;
             report["ballistics_passed"] = (-pNoWind.y > 4.2f && -pNoWind.y < 5.5f && pCrossWind.x > 0.5f);
+            report["heart_rate_bpm"] = _game.LocalPlayer != null ? _game.LocalPlayer.HeartRateBpm : 0f;
+            HDRPWeatherController.Instance.TriggerAcousticMaskEventNow();
+            report["acoustic_mask_triggered"] = HDRPWeatherController.Instance.IsAcousticMaskActive;
 
             // Shader Audit (ZERO missing/Hidden/InternalErrorShader materials!)
             int brokenShaders = 0;

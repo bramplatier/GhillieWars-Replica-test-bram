@@ -54,13 +54,25 @@ namespace GhillieWars
             public float flushTimer;
         }
 
+        private struct TripwireFlare
+        {
+            public string ownerId;
+            public Vector3 pos;
+            public GameObject root;
+            public bool triggered;
+            public float burnRemaining;
+            public Light flareLight;
+        }
+
         private readonly List<GrassInstance> _grass = new List<GrassInstance>(26000);
         private readonly List<BushInstance> _bushes = new List<BushInstance>(1800);
         private readonly List<CanopyShadeVolume> _shades = new List<CanopyShadeVolume>(600);
         private readonly List<SmokeCloud> _smokeClouds = new List<SmokeCloud>();
         private readonly List<FootprintDecal> _footprints = new List<FootprintDecal>();
         private readonly List<BirdFlockTrap> _birdFlocks = new List<BirdFlockTrap>();
+        private readonly List<TripwireFlare> _tripwireFlares = new List<TripwireFlare>();
         private readonly SniperInteractionState[] _snipers = new SniperInteractionState[5];
+        private ParticleSystem _ambientMotesPS;
 
         private readonly Mesh[] _grassMeshes = new Mesh[6];
         private readonly Material[] _grassMats = new Material[6];
@@ -103,6 +115,10 @@ namespace GhillieWars
             _footprints.Clear();
             foreach (var bf in _birdFlocks) if (bf.root != null) Destroy(bf.root);
             _birdFlocks.Clear();
+            foreach (var tf in _tripwireFlares) if (tf.root != null) Destroy(tf.root);
+            _tripwireFlares.Clear();
+            if (_ambientMotesPS != null) Destroy(_ambientMotesPS.gameObject);
+            _ambientMotesPS = null;
             if (_staticFoliageRoot != null) Destroy(_staticFoliageRoot);
             _staticFoliageRoot = null;
         }
@@ -123,6 +139,8 @@ namespace GhillieWars
 
             // 1. Branching Pine & Oak Trees with solid trunk colliders + under-tree bush/fern rings!
             var barkMat = GameConfig.CreatePBRMaterial("bark", new Color(0.84f, 0.80f, 0.76f), 1.35f, 1.5f, 0.24f);
+            var rootMossMat = GameConfig.CreateFoliageMaterial("ivy_moss_patch", new Color(0.74f, 0.82f, 0.66f), 0.28f, 0.22f);
+            Mesh rootPatchMesh = ProceduralMeshFactory.BuildGroundPatch(3.4f);
             Color pineTint = map.id == "snow_mountain" ? new Color(0.84f, 0.90f, 0.94f) : new Color(0.76f, 0.84f, 0.72f);
             Color oakTint = map.id == "meadow_countryside" ? new Color(0.84f, 0.90f, 0.68f) : new Color(0.80f, 0.86f, 0.70f);
             var pineLeafMat = GameConfig.CreateFoliageMaterial("pine_canopy", pineTint, 0.34f, 0.20f);
@@ -191,6 +209,17 @@ namespace GhillieWars
                 treePositions.Add(new Vector3(x, y, z));
                 _shades.Add(new CanopyShadeVolume { center = new Vector3(x, y + 3.5f, z), radius = 5.4f * sc, density = 0.72f });
                 world.SolidObstacles.Add(new SolidObstacle { center = new Vector3(x, y, z), radius = col.radius * sc, height = 8f, surface = "wood" });
+
+                // Natural root-to-terrain moss/litter blending skirt under tree trunks!
+                if (placedTrees % 2 == 0 && map.id != "snow_mountain")
+                {
+                    var skirt = new GameObject("RootMossSkirt");
+                    skirt.transform.SetParent(_staticFoliageRoot.transform);
+                    skirt.transform.position = new Vector3(x, y + 0.035f, z);
+                    skirt.transform.rotation = Quaternion.FromToRotation(Vector3.up, world.SampleNormal(x, z)) * Quaternion.Euler(0, placedTrees * 53f, 0);
+                    skirt.AddComponent<MeshFilter>().sharedMesh = rootPatchMesh;
+                    skirt.AddComponent<MeshRenderer>().sharedMaterial = rootMossMat;
+                }
 
                 // Ecological under-tree shrub/fern/dead-leaf ring!
                 int underCount = map.id == "snow_mountain" ? 2 : 4;
@@ -417,7 +446,114 @@ namespace GhillieWars
                     _birdFlocks.Add(new BirdFlockTrap { anchor = new Vector3(fx, fy, fz), root = fRoot, flushed = false, flushTimer = 0f });
                 }
             }
+
+            // 7. Biome Atmospheric Micro-Particles (floating pollen / backlit pine needles / low alpine spindrift!)
+            BuildBiomeAmbientMotes(map);
         }
+
+        private void BuildBiomeAmbientMotes(MapDef map)
+        {
+            var go = new GameObject("BiomeAtmosphericMotes");
+            go.transform.SetParent(_staticFoliageRoot.transform);
+            _ambientMotesPS = go.AddComponent<ParticleSystem>();
+            var m = _ambientMotesPS.main;
+            m.maxParticles = 260;
+            m.startLifetime = new ParticleSystem.MinMaxCurve(4.5f, 8.5f);
+            m.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.85f);
+            m.simulationSpace = ParticleSystemSimulationSpace.World;
+            if (map.id == "snow_mountain")
+            {
+                m.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.07f);
+                m.startColor = new Color(0.94f, 0.97f, 1.0f, 0.58f);
+            }
+            else if (map.id == "meadow_countryside")
+            {
+                m.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.06f);
+                m.startColor = new Color(1.0f, 0.96f, 0.72f, 0.52f); // sunlit floating wildflower pollen!
+            }
+            else
+            {
+                m.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.075f);
+                m.startColor = new Color(0.86f, 0.84f, 0.64f, 0.44f); // backlit forest spore/needle motes!
+            }
+            var em = _ambientMotesPS.emission; em.rateOverTime = 26f;
+            var sh = _ambientMotesPS.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(28f, 9f, 28f);
+            var vel = _ambientMotesPS.velocityOverLifetime; vel.enabled = true;
+            vel.x = new ParticleSystem.MinMaxCurve(0.55f);
+            vel.y = new ParticleSystem.MinMaxCurve(-0.18f);
+            vel.z = new ParticleSystem.MinMaxCurve(0.32f);
+            var ren = _ambientMotesPS.GetComponent<ParticleSystemRenderer>();
+            var mat = GameConfig.CloneTemplateMaterial("HDRP_Unlit_Smoke");
+            mat.SetTexture("_UnlitColorMap", GameConfig.LoadTexture("smoke_puff"));
+            mat.SetColor("_UnlitColor", Color.white);
+            ren.material = mat;
+        }
+
+        // Plant a perimeter Tripwire Alarm Flare (flank security — pops red HDRP flare when hostile approaches!)
+        public void PlantTripwireFlare(string ownerId, Vector3 worldPos, float yawDeg)
+        {
+            var root = new GameObject($"TripwireFlare_{ownerId}");
+            root.transform.position = worldPos;
+            root.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+
+            var steelMat = GameConfig.CreateSolidColorMaterial(new Color(0.16f, 0.17f, 0.16f), 0.45f, 0.7f);
+            var redCapMat = GameConfig.CreateSolidColorMaterial(new Color(0.74f, 0.14f, 0.12f), 0.35f, 0.2f);
+            // Two flanking stakes + fine horizontal wire
+            var s1 = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(s1.GetComponent<Collider>());
+            s1.transform.SetParent(root.transform, false); s1.transform.localPosition = new Vector3(-0.9f, 0.16f, 0f); s1.transform.localScale = new Vector3(0.035f, 0.18f, 0.035f); s1.GetComponent<MeshRenderer>().sharedMaterial = redCapMat;
+            var s2 = GameObject.CreatePrimitive(PrimitiveType.Cylinder); Destroy(s2.GetComponent<Collider>());
+            s2.transform.SetParent(root.transform, false); s2.transform.localPosition = new Vector3(0.9f, 0.16f, 0f); s2.transform.localScale = new Vector3(0.035f, 0.18f, 0.035f); s2.GetComponent<MeshRenderer>().sharedMaterial = steelMat;
+            var wire = GameObject.CreatePrimitive(PrimitiveType.Cube); Destroy(wire.GetComponent<Collider>());
+            wire.transform.SetParent(root.transform, false); wire.transform.localPosition = new Vector3(0f, 0.22f, 0f); wire.transform.localScale = new Vector3(1.8f, 0.008f, 0.008f); wire.GetComponent<MeshRenderer>().sharedMaterial = steelMat;
+
+            _tripwireFlares.Add(new TripwireFlare { ownerId = ownerId, pos = worldPos, root = root, triggered = false, burnRemaining = 18f });
+            SpatialAudioManager.Instance?.Play3D("bipod_deploy", worldPos, 0.55f, 24f);
+        }
+
+        public void TriggerTripwireFlareAt(int idx)
+        {
+            if (idx < 0 || idx >= _tripwireFlares.Count) return;
+            var tf = _tripwireFlares[idx];
+            if (tf.triggered) return;
+            tf.triggered = true;
+            tf.burnRemaining = 18f;
+
+            var lGo = new GameObject("MagnesiumFlareLight");
+            lGo.transform.SetParent(tf.root.transform, false);
+            lGo.transform.localPosition = Vector3.up * 0.45f;
+            var l = lGo.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = new Color(1.0f, 0.22f, 0.16f);
+            l.range = 18f;
+            l.intensity = 18000f;
+            var hd = lGo.AddComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>();
+            hd.EnableShadows(false);
+            tf.flareLight = l;
+
+            // Rising bright crimson magnesium smoke plume
+            var psGo = new GameObject("FlareSmokePlume");
+            psGo.transform.SetParent(tf.root.transform, false);
+            psGo.transform.localPosition = Vector3.up * 0.28f;
+            var ps = psGo.AddComponent<ParticleSystem>();
+            var m = ps.main;
+            m.maxParticles = 120; m.startLifetime = new ParticleSystem.MinMaxCurve(2.2f, 3.8f);
+            m.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 2.8f); m.startSize = new ParticleSystem.MinMaxCurve(0.55f, 1.85f);
+            m.startColor = new Color(0.95f, 0.24f, 0.20f, 0.68f);
+            var em = ps.emission; em.rateOverTime = 22f;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Cone; sh.angle = 14f; sh.radius = 0.12f;
+            psGo.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            var ren = ps.GetComponent<ParticleSystemRenderer>();
+            var mat = GameConfig.CloneTemplateMaterial("HDRP_Unlit_Smoke");
+            mat.SetTexture("_UnlitColorMap", GameConfig.LoadTexture("smoke_puff"));
+            mat.SetColor("_UnlitColor", Color.white);
+            ren.material = mat;
+
+            _tripwireFlares[idx] = tf;
+            SpatialAudioManager.Instance?.Play3D("flare_ignite", tf.pos, 0.92f, 120f, 0.04f);
+            OnEnvironmentalEvent?.Invoke("tripwire_flare", tf.pos);
+        }
+
+        public int ActiveTripwireCount => _tripwireFlares.Count;
 
         private void AddBush(Vector3 pos, float yaw, float scale, int typeIdx)
         {
@@ -804,6 +940,43 @@ namespace GhillieWars
 
             if (_cullCam == null) _cullCam = Camera.main;
             if (_cullCam == null) return;
+
+            if (_ambientMotesPS != null) _ambientMotesPS.transform.position = _cullCam.transform.position + Vector3.up * 2.5f;
+
+            // Tick Perimeter Tripwire Alarm Flares (trigger when hostile sniper crosses within 3.2m!)
+            for (int i = _tripwireFlares.Count - 1; i >= 0; i--)
+            {
+                var tf = _tripwireFlares[i];
+                if (tf.root == null) { _tripwireFlares.RemoveAt(i); continue; }
+                if (!tf.triggered)
+                {
+                    // Slots 1..4 are bots/remote snipers; slot 0 is local player
+                    for (int s = 0; s < _snipers.Length; s++)
+                    {
+                        if (!_snipers[s].active) continue;
+                        if (s == 0 && tf.ownerId == "local") continue; // Don't trip your own flare!
+                        if (Vector3.Distance(_snipers[s].position, tf.pos) < 3.2f)
+                        {
+                            TriggerTripwireFlareAt(i);
+                            tf = _tripwireFlares[i];
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    tf.burnRemaining -= dt;
+                    if (tf.flareLight != null)
+                        tf.flareLight.intensity = tf.burnRemaining > 0f ? (16000f + Mathf.Sin(t * 28f) * 3500f) * Mathf.Clamp01(tf.burnRemaining / 3f) : 0f;
+                    if (tf.burnRemaining <= -4f)
+                    {
+                        Destroy(tf.root);
+                        _tripwireFlares.RemoveAt(i);
+                        continue;
+                    }
+                    _tripwireFlares[i] = tf;
+                }
+            }
 
             Vector3 camPos = _cullCam.transform.position;
             Vector3 camFwd = _cullCam.transform.forward;

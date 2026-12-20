@@ -18,10 +18,19 @@ namespace GhillieWars
         public bool NvgActive { get; private set; }
         public WeatherType CurrentWeather { get; private set; } = WeatherType.Clear;
         public TimeOfDayType CurrentTime { get; private set; } = TimeOfDayType.Day;
+        public bool IsAcousticMaskActive => _acousticMaskTimer > 0f;
+        public string AcousticMaskLabel { get; private set; } = "";
 
         private ParticleSystem _rainPS;
         private ParticleSystem _snowPS;
         private Transform _followTarget;
+        private Vector3 _baseWindVector = new Vector3(2f, 0f, 0.8f);
+        private float _baseSunLux = 85000f;
+        private float _acousticMaskTimer;
+        private float _nextMaskEventTimer = 26f;
+        private float _lightningFlashTimer;
+        private float _pendingThunderDelay = -1f;
+        private float _dynamicWeatherPhase;
 
         private VolumeProfile _profile;
         private VisualEnvironment _visualEnv;
@@ -241,9 +250,13 @@ namespace GhillieWars
             CurrentTime = tod;
             CurrentWeather = weather;
 
-            // Wind vector
+            // Wind vector (stored as base so dynamic weather gusts oscillate smoothly!)
             float spd = map.windSpeed * (weather == WeatherType.HeavyRain ? 2.1f : weather == WeatherType.Rain || weather == WeatherType.Snow ? 1.45f : 1.0f);
-            WindVector = new Vector3(Mathf.Cos(windAngleRad) * spd, 0f, Mathf.Sin(windAngleRad) * spd);
+            _baseWindVector = new Vector3(Mathf.Cos(windAngleRad) * spd, 0f, Mathf.Sin(windAngleRad) * spd);
+            WindVector = _baseWindVector;
+            _acousticMaskTimer = 0f;
+            _pendingThunderDelay = -1f;
+            _nextMaskEventTimer = (weather == WeatherType.Rain || weather == WeatherType.HeavyRain) ? 20f : 34f;
             _visualEnv.windSpeed.Override(spd * 4.5f);
             _visualEnv.windOrientation.Override(windAngleRad * Mathf.Rad2Deg);
 
@@ -328,6 +341,7 @@ namespace GhillieWars
                 preset = VolumetricClouds.CloudPresets.Cloudy;
             }
 
+            _baseSunLux = sunLux;
             SunLight.transform.rotation = Quaternion.Euler(sunPitch, sunYaw, 0f);
             SunLight.intensity = sunLux;
             SunLight.colorTemperature = kelvin;
@@ -434,12 +448,68 @@ namespace GhillieWars
             }
         }
 
+        public void TriggerAcousticMaskEventNow()
+        {
+            bool stormMode = CurrentWeather == WeatherType.Rain || CurrentWeather == WeatherType.HeavyRain || CurrentWeather == WeatherType.Overcast;
+            if (stormMode)
+            {
+                _lightningFlashTimer = 0.22f;
+                _pendingThunderDelay = 1.15f;
+            }
+            else
+            {
+                _acousticMaskTimer = 4.0f;
+                AcousticMaskLabel = "SOUND MASKED · DISTANT FLYOVER";
+                SpatialAudioManager.Instance?.Play2D("flyover_distant", 0.56f, 0.03f);
+            }
+        }
+
         private void LateUpdate()
         {
-            if (_followTarget == null) return;
-            Vector3 p = _followTarget.position;
-            if (_rainPS != null) _rainPS.transform.position = p + Vector3.up * 22f;
-            if (_snowPS != null) _snowPS.transform.position = p + Vector3.up * 18f;
+            float dt = Time.deltaTime;
+            if (_followTarget != null)
+            {
+                Vector3 p = _followTarget.position;
+                if (_rainPS != null) _rainPS.transform.position = p + Vector3.up * 22f;
+                if (_snowPS != null) _snowPS.transform.position = p + Vector3.up * 18f;
+            }
+
+            // Dynamic Wind Gusting & Subtle Mid-Match Atmosphere Breathing
+            _dynamicWeatherPhase += dt;
+            float gustMul = 1f + Mathf.Sin(_dynamicWeatherPhase * 0.24f) * 0.26f + Mathf.Sin(_dynamicWeatherPhase * 0.67f) * 0.12f;
+            float dirDrift = Mathf.Sin(_dynamicWeatherPhase * 0.09f) * 14f;
+            WindVector = Quaternion.Euler(0f, dirDrift, 0f) * (_baseWindVector * Mathf.Max(0.45f, gustMul));
+
+            // Lightning flash + delayed Rolling Thunderclap OR High-Altitude Recon Flyover (Acoustic Shot Masking!)
+            if (_lightningFlashTimer > 0f && SunLight != null)
+            {
+                _lightningFlashTimer -= dt;
+                SunLight.intensity = _lightningFlashTimer > 0f ? _baseSunLux * 3.4f : _baseSunLux;
+            }
+            if (_pendingThunderDelay > 0f)
+            {
+                _pendingThunderDelay -= dt;
+                if (_pendingThunderDelay <= 0f)
+                {
+                    _acousticMaskTimer = 3.5f;
+                    AcousticMaskLabel = "SOUND MASKED · THUNDER";
+                    SpatialAudioManager.Instance?.Play2D("thunder_roll", 0.78f, 0.04f);
+                }
+            }
+            if (_acousticMaskTimer > 0f)
+            {
+                _acousticMaskTimer -= dt;
+                if (_acousticMaskTimer <= 0f) AcousticMaskLabel = "";
+            }
+            if (GameBootstrap.Instance != null && GameBootstrap.Instance.CurrentScreen == AppScreen.Playing)
+            {
+                _nextMaskEventTimer -= dt;
+                if (_nextMaskEventTimer <= 0f)
+                {
+                    _nextMaskEventTimer = Random.Range(32f, 54f);
+                    TriggerAcousticMaskEventNow();
+                }
+            }
         }
     }
 }

@@ -27,6 +27,9 @@ namespace GhillieWars
         public float RangefinderDist { get; private set; }
         public int StonesLeft { get; private set; } = 3;
         public int SmokeLeft { get; private set; } = 2;
+        public int FlaresLeft { get; private set; } = 1;
+        public float HeartRateBpm { get; private set; } = 66f;
+        public bool ShowDopeCard { get; set; } = true;
         public float YawDeg { get; private set; }
         public float PitchDeg { get; private set; }
         public float FreelookYawOffset { get; private set; }
@@ -42,7 +45,8 @@ namespace GhillieWars
         public Vector2 ScopeParallaxOffset => new Vector2(_scopeLagX, _scopeLagY);
 
         public System.Action<Vector3, Vector3, string, bool> OnLocalFired; // (origin, aimDir, rifleId, suppressed)
-        public System.Action<string, Vector3> OnLocalToolUsed; // ("smoke"/"decoy", pos)
+        public System.Action<string, Vector3> OnLocalToolUsed; // ("smoke"/"decoy"/"tripwire_flare", pos)
+        public System.Action<Vector3, float> OnBinocularSpotPing; // (worldPos, distMeters)
 
         private static readonly float[] ZeroSteps = { 100, 200, 300, 450, 600, 750, 900, 1050, 1200, 1400, 1609 };
         private int _zeroIdx;
@@ -67,6 +71,8 @@ namespace GhillieWars
         private Vector3 _killcamTargetPos;
         private float _scopeLagX;
         private float _scopeLagY;
+        private float _heartbeatPhase;
+        private float _heartbeatAudioTimer;
 
         public void Initialize(Camera cam, LoadoutSlot slot, Vector3 spawnPos, float facingYawDeg)
         {
@@ -84,6 +90,9 @@ namespace GhillieWars
             IsBinoculars = false;
             StonesLeft = 3;
             SmokeLeft = 2;
+            FlaresLeft = 1;
+            HeartRateBpm = 66f;
+            ShowDopeCard = true;
             _zeroIdx = 0;
             ZeroDistance = ZeroSteps[0];
             ScopeZoom = 8f;
@@ -136,6 +145,7 @@ namespace GhillieWars
             Health = Mathf.Max(0f, Health - dmg);
             DamageFlashAlpha = Mathf.Min(1f, DamageFlashAlpha + 0.72f);
             _cameraTrauma = Mathf.Min(1f, _cameraTrauma + 0.55f);
+            HeartRateBpm = Mathf.Min(158f, HeartRateBpm + 34f);
             if (Health <= 0f)
             {
                 IsAlive = false;
@@ -157,6 +167,7 @@ namespace GhillieWars
             {
                 SuppressionFlinch = Mathf.Min(1f, SuppressionFlinch + 0.65f);
                 _cameraTrauma = Mathf.Min(1f, _cameraTrauma + 0.35f);
+                HeartRateBpm = Mathf.Min(158f, HeartRateBpm + 22f);
                 SpatialAudioManager.Instance?.Play2D("bullet_whizz", 0.88f, 0.08f);
             }
         }
@@ -204,6 +215,26 @@ namespace GhillieWars
             DamageFlashAlpha = Mathf.Max(0f, DamageFlashAlpha - dt * 1.45f);
             SuppressionFlinch = Mathf.Max(0f, SuppressionFlinch - dt * 1.85f);
             _cameraTrauma = Mathf.Max(0f, _cameraTrauma - dt * 2.4f);
+
+            // ACE3-Style Sniper Heart Rate Physiology (BPM rises on sprint/roll/suppression, calms prone & on breath-hold!)
+            float hSpdNow = new Vector2(Velocity.x, Velocity.z).magnitude;
+            float targetBpm = CurrentStance == Stance.Prone ? 60f : (CurrentStance == Stance.Stand ? 74f : 67f);
+            if (hSpdNow > 4.2f) targetBpm = 142f;
+            else if (hSpdNow > 1.8f) targetBpm = 104f;
+            else if (hSpdNow > 0.3f) targetBpm = 84f;
+            if (IsHoldingBreath) targetBpm -= 10f;
+            float bpmRate = targetBpm > HeartRateBpm ? 18f : (CurrentStance == Stance.Prone ? 13f : 8f);
+            HeartRateBpm = Mathf.Clamp(Mathf.MoveTowards(HeartRateBpm, targetBpm, bpmRate * dt), 56f, 158f);
+            _heartbeatPhase += dt * (HeartRateBpm / 60f) * Mathf.PI * 2f;
+            if (HeartRateBpm > 108f && (IsScoped || Health < 55f))
+            {
+                _heartbeatAudioTimer -= dt;
+                if (_heartbeatAudioTimer <= 0f)
+                {
+                    _heartbeatAudioTimer = 60f / HeartRateBpm;
+                    SpatialAudioManager.Instance?.Play2D("heartbeat_thump", Mathf.Clamp((HeartRateBpm - 102f) / 70f, 0.16f, 0.62f), 0.02f);
+                }
+            }
 
             if (InputEnabled)
             {
@@ -273,12 +304,14 @@ namespace GhillieWars
                 if (Input.GetKeyDown(keys.rollLeft))
                 {
                     _rollTimer = 0.52f; _rollDir = -1f; Stamina -= 16f;
+                    HeartRateBpm = Mathf.Min(158f, HeartRateBpm + 20f);
                     SpatialAudioManager.Instance?.Play2D("vault_cloth", 0.55f);
                     EcologicalFoliageSystem.Instance?.SpawnDustPuff(transform.position, 0.85f, 8);
                 }
                 if (Input.GetKeyDown(keys.rollRight))
                 {
                     _rollTimer = 0.52f; _rollDir = 1f; Stamina -= 16f;
+                    HeartRateBpm = Mathf.Min(158f, HeartRateBpm + 20f);
                     SpatialAudioManager.Instance?.Play2D("vault_cloth", 0.55f);
                     EcologicalFoliageSystem.Instance?.SpawnDustPuff(transform.position, 0.85f, 8);
                 }
@@ -610,6 +643,31 @@ namespace GhillieWars
                 EcologicalFoliageSystem.Instance?.SpawnSmokeCanister(dropPos, 22f);
                 OnLocalToolUsed?.Invoke("smoke", dropPos);
             }
+
+            // [5] Perimeter Tripwire Alarm Flare (flank security behind nest!)
+            if (Input.GetKeyDown(KeyCode.Alpha5) && FlaresLeft > 0)
+            {
+                FlaresLeft--;
+                Vector3 plantPos = transform.position + transform.forward * 1.4f;
+                if (TerrainWorldBuilder.Instance != null)
+                    plantPos.y = TerrainWorldBuilder.Instance.SampleHeight(plantPos.x, plantPos.z);
+                EcologicalFoliageSystem.Instance?.PlantTripwireFlare("local", plantPos, YawDeg);
+                OnLocalToolUsed?.Invoke("tripwire_flare", plantPos);
+            }
+
+            // [K] Toggle Laminated DOPE Ballistic Range Card in scope
+            if (Input.GetKeyDown(KeyCode.K))
+            {
+                ShowDopeCard = !ShowDopeCard;
+                SpatialAudioManager.Instance?.Play2D("scope_click", 0.28f, 0.02f);
+            }
+
+            // [F] Binocular Tactical Spot-Ping (compass bearing ping only — zero wallhacks!)
+            if (IsBinoculars && Input.GetKeyDown(KeyCode.F) && Physics.Raycast(PlayerCam.transform.position, PlayerCam.transform.forward, out RaycastHit spotHit, 1600f))
+            {
+                OnBinocularSpotPing?.Invoke(spotHit.point, spotHit.distance);
+                SpatialAudioManager.Instance?.Play2D("uav_ping", 0.45f, 0.02f);
+            }
         }
 
         private void PlayBoltSound() => SpatialAudioManager.Instance?.Play2D("bolt_cycle", 0.55f);
@@ -633,8 +691,11 @@ namespace GhillieWars
                 _recoilPitchVel = Mathf.Lerp(_recoilPitchVel, 0f, dt * 9f);
             }
 
-            float swayPitch = (IsScoped || IsBinoculars) ? Mathf.Sin(_swayPhase * 1.1f) * swayBase : 0f;
-            float swayYaw = (IsScoped || IsBinoculars) ? Mathf.Cos(_swayPhase * 0.72f) * swayBase * 0.85f : 0f;
+            // Realistic heart-rate micro-pulse jump on scope reticle (spiked after sprint/suppression!)
+            float pulseExc = Mathf.Clamp01((HeartRateBpm - 72f) / 80f);
+            float heartKick = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(_heartbeatPhase)), 8f) * pulseExc * (IsHoldingBreath ? 0.10f : 0.34f);
+            float swayPitch = (IsScoped || IsBinoculars) ? (Mathf.Sin(_swayPhase * 1.1f) * swayBase - heartKick) : 0f;
+            float swayYaw = (IsScoped || IsBinoculars) ? (Mathf.Cos(_swayPhase * 0.72f) * swayBase * 0.85f + heartKick * 0.35f) : 0f;
 
             // Subtle camera recoil trauma & near-miss flinch + stride walk bob
             float hSpeed = new Vector2(Velocity.x, Velocity.z).magnitude;

@@ -365,6 +365,7 @@ namespace GhillieWars
                         string kind = ev.Value<string>("kind");
                         Vector3 pos = new Vector3(ev.Value<float>("x"), ev.Value<float>("y"), ev.Value<float>("z"));
                         if (kind == "smoke") EcologicalFoliageSystem.Instance?.SpawnSmokeCanister(pos, 22f);
+                        else if (kind == "tripwire_flare") EcologicalFoliageSystem.Instance?.PlantTripwireFlare(msg.Value<string>("id") ?? "remote", pos, 0f);
                         else if (kind == "twig_snap") SpatialAudioManager.Instance?.Play3D("twig_snap", pos, 0.65f, 65f);
                         else if (kind == "bush_rustle") SpatialAudioManager.Instance?.Play3D("bush_rustle", pos, 0.45f, 40f);
                         else if (kind == "decoy") SpatialAudioManager.Instance?.Play3D("pebble_clink", pos, 0.85f, 65f);

@@ -249,11 +249,19 @@ namespace GhillieWars
             {
                 if (UnityMultiplayerClient.IsInOnlineMatch)
                     UnityMultiplayerClient.Instance.SendShot(ori, dir * GameConfig.GetRifle(rId).muzzleVelocity, rId, sup);
-                foreach (var b in Bots) b?.AlertToSound(ori, sup ? 65f : 210f);
+                // Firing during Rolling Thunder or Distant Recon Flyover cuts acoustic detection radius by 75%!
+                bool masked = HDRPWeatherController.Instance != null && HDRPWeatherController.Instance.IsAcousticMaskActive;
+                float hearR = (sup ? 65f : 210f) * (masked ? 0.25f : 1.0f);
+                foreach (var b in Bots) b?.AlertToSound(ori, hearR);
             };
             LocalPlayer.OnLocalToolUsed += (kind, pos) =>
             {
                 if (UnityMultiplayerClient.IsInOnlineMatch) UnityMultiplayerClient.Instance.SendEnvEvent(kind, pos);
+            };
+            LocalPlayer.OnBinocularSpotPing += (pos, dist) =>
+            {
+                PushSoundPing(pos, 0.9f, false);
+                ShowRibbon($"BINO SPOT BEARING · {dist:F0}m");
             };
 
             // Fill remaining slots up to 5 snipers with tactical AI bots

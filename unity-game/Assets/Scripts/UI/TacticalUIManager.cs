@@ -520,6 +520,22 @@ namespace GhillieWars
             }
             GUILayout.EndHorizontal();
 
+            GUILayout.Space(4);
+            GUILayout.Label("4. OPTIC RETICLE (FAIR COSMETIC)", _h2Style);
+            string[] retIds = { "mildot", "pso1", "night_cross" };
+            string[] retNames = { "FFP Mil-Dot", "PSO-1 Chevron", "Night Cross" };
+            GUILayout.BeginHorizontal();
+            for (int ri = 0; ri < retIds.Length; ri++)
+            {
+                bool rSel = (slot.reticleId ?? "mildot") == retIds[ri];
+                if (GUILayout.Button(retNames[ri], rSel ? _btnActiveStyle : _btnStyle, GUILayout.Height(22)))
+                {
+                    slot.reticleId = retIds[ri];
+                    GameConfig.SaveProfile();
+                }
+            }
+            GUILayout.EndHorizontal();
+
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("BACK TO MENU", _btnActiveStyle, GUILayout.Height(36))) _game.CloseCustomizeStudio();
             GUILayout.EndArea();
@@ -581,41 +597,55 @@ namespace GhillieWars
                 kfY += 24f;
             }
 
-            // 4. Tactical Kill Ribbon Banner (center top)
+            // 4. Tactical Kill Ribbon OR Live Acoustic Masking Sound Window Banner (Sniper Elite style!)
             if (!string.IsNullOrEmpty(_game.ActiveRibbonText))
             {
                 Rect rr = new Rect(w * 0.5f - 190f, 64f, 380f, 34f);
                 GUI.DrawTexture(rr, _accentTex);
                 GUI.Label(rr, _game.ActiveRibbonText, _centerHudStyle);
             }
+            else if (HDRPWeatherController.Instance != null && HDRPWeatherController.Instance.IsAcousticMaskActive)
+            {
+                Rect mr = new Rect(w * 0.5f - 175f, 48f, 350f, 26f);
+                GUI.color = new Color(0.16f, 0.24f, 0.14f, 0.88f);
+                GUI.DrawTexture(mr, _whiteTex);
+                GUI.color = Color.white;
+                DrawBorder(mr, new Color(0.55f, 0.88f, 0.45f, 0.9f));
+                GUI.Label(mr, $"⚡ {HDRPWeatherController.Instance.AcousticMaskLabel}  (-75% NOISE)", _centerHudStyle);
+            }
 
-            // 5. Bottom-Left: Stance, Bipod/Braced, Own Concealment, Health, Stamina, Breath
-            Rect bl = new Rect(16f, h - 134f, 262f, 118f);
+            // 5. Bottom-Left: Stance, Bipod/Braced, Heart Rate BPM, Concealment, Health, Stamina, Breath
+            Rect bl = new Rect(16f, h - 134f, 300f, 118f);
             GUI.DrawTexture(bl, _panelBgTex);
             DrawBorder(bl, new Color(0.42f, 0.52f, 0.34f, 0.5f));
             var c = p.Concealment;
             string stabTag = p.IsBipodDeployed ? " [BIPOD]" : (p.IsWeaponBraced ? " [BRACED]" : "");
-            GUI.Label(new Rect(bl.x + 10f, bl.y + 8f, 240f, 22f), $"{p.CurrentStance.ToString().ToUpperInvariant()}{stabTag}  ·  {c.surface.ToUpperInvariant()}", _hudBoldStyle);
+            GUI.Label(new Rect(bl.x + 10f, bl.y + 8f, 222f, 22f), $"{p.CurrentStance.ToString().ToUpperInvariant()}{stabTag} · {c.surface.ToUpperInvariant()}", _hudBoldStyle);
+            GUI.color = p.HeartRateBpm > 115f ? new Color(1f, 0.36f, 0.28f) : (p.HeartRateBpm > 92f ? new Color(0.96f, 0.82f, 0.34f) : new Color(0.62f, 0.94f, 0.58f));
+            GUI.Label(new Rect(bl.x + 234f, bl.y + 8f, 60f, 22f), $"♥ {Mathf.RoundToInt(p.HeartRateBpm)}", _hudBoldStyle);
+            GUI.color = Color.white;
 
             Color concCol = c.total >= 0.72f ? new Color(0.45f, 0.85f, 0.42f) : (c.total >= 0.44f ? new Color(0.92f, 0.78f, 0.34f) : new Color(0.92f, 0.36f, 0.28f));
-            DrawBar(new Rect(bl.x + 10f, bl.y + 34f, 242f, 14f), c.total, concCol, $"CONCEALMENT {Mathf.RoundToInt(c.total * 100f)}% ({c.stateLabel})");
-            DrawBar(new Rect(bl.x + 10f, bl.y + 54f, 242f, 14f), p.Health / 100f, new Color(0.76f, 0.28f, 0.24f), $"HEALTH {Mathf.CeilToInt(p.Health)}");
-            DrawBar(new Rect(bl.x + 10f, bl.y + 74f, 242f, 14f), p.Stamina / 100f, new Color(0.42f, 0.68f, 0.42f), $"STAMINA {Mathf.RoundToInt(p.Stamina)}%");
-            DrawBar(new Rect(bl.x + 10f, bl.y + 94f, 242f, 14f), p.Breath / 100f, new Color(0.46f, 0.74f, 0.90f), p.IsHoldingBreath ? "HOLDING BREATH" : "BREATH");
+            DrawBar(new Rect(bl.x + 10f, bl.y + 34f, 280f, 14f), c.total, concCol, $"CONCEALMENT {Mathf.RoundToInt(c.total * 100f)}% ({c.stateLabel})");
+            DrawBar(new Rect(bl.x + 10f, bl.y + 54f, 280f, 14f), p.Health / 100f, new Color(0.76f, 0.28f, 0.24f), $"HEALTH {Mathf.CeilToInt(p.Health)}");
+            DrawBar(new Rect(bl.x + 10f, bl.y + 74f, 280f, 14f), p.Stamina / 100f, new Color(0.42f, 0.68f, 0.42f), $"STAMINA {Mathf.RoundToInt(p.Stamina)}%");
+            DrawBar(new Rect(bl.x + 10f, bl.y + 94f, 280f, 14f), p.Breath / 100f, new Color(0.46f, 0.74f, 0.90f), p.IsHoldingBreath ? "HOLDING BREATH" : "BREATH");
 
             // 6. Bottom-Right: Weapon, Ammo, Zeroing, Wind, Tactical Tools
-            Rect br = new Rect(w - 278f, h - 118f, 262f, 102f);
+            Rect br = new Rect(w - 294f, h - 118f, 278f, 102f);
             GUI.DrawTexture(br, _panelBgTex);
             DrawBorder(br, new Color(0.42f, 0.52f, 0.34f, 0.5f));
             var rDef = p.CharacterRig?.Rifle?.Def;
             Vector3 wind = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : Vector3.zero;
-            GUI.Label(new Rect(br.x + 10f, br.y + 8f, 242f, 22f), $"{rDef?.name ?? "M24 SWS"}   {p.AmmoInMag} / {p.ReserveAmmo}", _hudBoldStyle);
-            GUI.Label(new Rect(br.x + 10f, br.y + 32f, 242f, 20f), $"ZERO: {p.ZeroDistance:F0}m   ·   ZOOM: {p.ScopeZoom:F0}x   ·   WIND: {wind.magnitude:F1} m/s", _smallStyle);
-            GUI.Label(new Rect(br.x + 10f, br.y + 54f, 242f, 20f), $"[3] STONE ({p.StonesLeft})   ·   [4] SMOKE ({p.SmokeLeft})   ·   [N] NVG", _smallStyle);
+            GUI.Label(new Rect(br.x + 10f, br.y + 8f, 258f, 22f), $"{rDef?.name ?? "M24 SWS"}   {p.AmmoInMag} / {p.ReserveAmmo}", _hudBoldStyle);
+            GUI.Label(new Rect(br.x + 10f, br.y + 32f, 258f, 20f), $"ZERO: {p.ZeroDistance:F0}m · ZOOM: {p.ScopeZoom:F0}x · WIND: {wind.magnitude:F1} m/s", _smallStyle);
+            GUI.Label(new Rect(br.x + 10f, br.y + 54f, 258f, 20f), $"[3] STONE({p.StonesLeft}) · [4] SMOKE({p.SmokeLeft}) · [5] FLARE({p.FlaresLeft})", _smallStyle);
             if (!p.IsAlive)
-                GUI.Label(new Rect(br.x + 10f, br.y + 76f, 242f, 20f), "SPECTATOR MODE — WAITING FOR ROUND END", _smallStyle);
+                GUI.Label(new Rect(br.x + 10f, br.y + 76f, 258f, 20f), "SPECTATOR MODE — WAITING FOR ROUND END", _smallStyle);
             else if (BallisticsSystem.Instance != null && BallisticsSystem.Instance.BulletCamActive)
                 GUI.Label(new Rect(w * 0.5f - 120f, h - 48f, 240f, 24f), "BULLET CAM — [SPACE] SKIP", _centerHudStyle);
+            else
+                GUI.Label(new Rect(br.x + 10f, br.y + 76f, 258f, 20f), "[K] DOPE CARD  ·  [B+F] BINO SPOT  ·  [N] NVG", _smallStyle);
 
             // 7. Scoreboard [Tab / F1]
             if (Input.GetKey(KeyCode.Tab) || Input.GetKey(KeyCode.F1)) DrawScoreboard(w, h);
@@ -651,43 +681,90 @@ namespace GhillieWars
             float cx = w * 0.5f, cy = h * 0.5f;
             float r = side * 0.415f;
 
-            // First-Focal-Plane (FFP) Military Christmas-Tree Mil-Dot Etched Glass Reticle
-            GUI.color = new Color(0.04f, 0.05f, 0.04f, 0.90f);
-            // Outer heavy stadia posts (draw eye cleanly toward center!)
-            GUI.DrawTexture(new Rect(cx - r, cy - 1.6f, r * 0.42f, 3.2f), _whiteTex);
-            GUI.DrawTexture(new Rect(cx + r * 0.58f, cy - 1.6f, r * 0.42f, 3.2f), _whiteTex);
-            GUI.DrawTexture(new Rect(cx - 1.6f, cy + r * 0.58f, 3.2f, r * 0.42f), _whiteTex);
-
-            // Ultra-fine etched center hairlines
-            GUI.DrawTexture(new Rect(cx - r * 0.58f, cy - 0.65f, r * 1.16f, 1.3f), _whiteTex);
-            GUI.DrawTexture(new Rect(cx - 0.65f, cy - r * 0.65f, 1.3f, r * 1.23f), _whiteTex);
-
-            // FFP Mil-Dot windage & drop calibration hash marks + progressive windage hold tree!
+            // Selectable Authentic Military Reticles (FFP Christmas-Tree Mil-Dot / PSO-1 Chevron / Illuminated Night Cross)
+            string retId = GameConfig.ActiveLoadout?.reticleId ?? "mildot";
             float milPx = r * 0.115f;
-            for (int m = -5; m <= 5; m++)
+            if (retId == "pso1")
             {
-                if (m == 0) continue;
-                float tick = (m % 2 == 0) ? 7.5f : 4.0f;
-                // Horizontal windage ticks
-                GUI.DrawTexture(new Rect(cx + m * milPx - 0.75f, cy - tick, 1.5f, tick * 2f), _whiteTex);
-                // Vertical drop ticks
-                GUI.DrawTexture(new Rect(cx - tick, cy + m * milPx - 0.75f, tick * 2f, 1.5f), _whiteTex);
-            }
-            // Christmas-tree crosswind holdover dots below horizontal stadia (for 300m–1000m drop + crosswind!)
-            for (int row = 1; row <= 4; row++)
-            {
-                float dy = cy + row * milPx;
-                for (int col = -row; col <= row; col++)
+                GUI.color = new Color(0.05f, 0.06f, 0.05f, 0.90f);
+                GUI.DrawTexture(new Rect(cx - r, cy - 1.2f, r * 0.88f, 2.4f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx + r * 0.12f, cy - 1.2f, r * 0.88f, 2.4f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - 1.0f, cy + milPx * 0.4f, 2.0f, r * 0.88f), _whiteTex);
+                // Illuminated PSO-1 Chevron caret stack
+                GUI.color = new Color(0.95f, 0.22f, 0.14f, 0.94f);
+                for (int cIdx = 0; cIdx < 3; cIdx++)
                 {
-                    if (col == 0) continue;
-                    GUI.DrawTexture(new Rect(cx + col * milPx - 1.5f, dy - 1.5f, 3f, 3f), _whiteTex);
+                    float yOff = cy + cIdx * milPx * 0.9f;
+                    GUI.DrawTexture(new Rect(cx - 7f, yOff + 4f, 7f, 2f), _whiteTex);
+                    GUI.DrawTexture(new Rect(cx, yOff + 4f, 7f, 2f), _whiteTex);
+                    GUI.DrawTexture(new Rect(cx - 2f, yOff, 4f, 4f), _whiteTex);
                 }
             }
+            else if (retId == "night_cross")
+            {
+                GUI.color = new Color(0.28f, 0.98f, 0.42f, 0.86f);
+                GUI.DrawTexture(new Rect(cx - r * 0.82f, cy - 0.8f, r * 1.64f, 1.6f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - 0.8f, cy - r * 0.82f, 1.6f, r * 1.64f), _whiteTex);
+                for (int m = -4; m <= 4; m++)
+                {
+                    if (m == 0) continue;
+                    GUI.DrawTexture(new Rect(cx + m * milPx - 1f, cy - 5f, 2f, 10f), _whiteTex);
+                    GUI.DrawTexture(new Rect(cx - 5f, cy + m * milPx - 1f, 10f, 2f), _whiteTex);
+                }
+            }
+            else
+            {
+                // Default: First-Focal-Plane (FFP) Military Christmas-Tree Mil-Dot Etched Glass Reticle
+                GUI.color = new Color(0.04f, 0.05f, 0.04f, 0.90f);
+                GUI.DrawTexture(new Rect(cx - r, cy - 1.6f, r * 0.42f, 3.2f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx + r * 0.58f, cy - 1.6f, r * 0.42f, 3.2f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - 1.6f, cy + r * 0.58f, 3.2f, r * 0.42f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - r * 0.58f, cy - 0.65f, r * 1.16f, 1.3f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - 0.65f, cy - r * 0.65f, 1.3f, r * 1.23f), _whiteTex);
 
-            // Crisp illuminated center ruby micro-dot (night/foliage contrast)
-            GUI.color = new Color(0.96f, 0.16f, 0.12f, 0.94f);
-            GUI.DrawTexture(new Rect(cx - 2.0f, cy - 2.0f, 4.0f, 4.0f), _whiteTex);
+                for (int m = -5; m <= 5; m++)
+                {
+                    if (m == 0) continue;
+                    float tick = (m % 2 == 0) ? 7.5f : 4.0f;
+                    GUI.DrawTexture(new Rect(cx + m * milPx - 0.75f, cy - tick, 1.5f, tick * 2f), _whiteTex);
+                    GUI.DrawTexture(new Rect(cx - tick, cy + m * milPx - 0.75f, tick * 2f, 1.5f), _whiteTex);
+                }
+                for (int row = 1; row <= 4; row++)
+                {
+                    float dy = cy + row * milPx;
+                    for (int col = -row; col <= row; col++)
+                    {
+                        if (col == 0) continue;
+                        GUI.DrawTexture(new Rect(cx + col * milPx - 1.5f, dy - 1.5f, 3f, 3f), _whiteTex);
+                    }
+                }
+                GUI.color = new Color(0.96f, 0.16f, 0.12f, 0.94f);
+                GUI.DrawTexture(new Rect(cx - 2.0f, cy - 2.0f, 4.0f, 4.0f), _whiteTex);
+            }
             GUI.color = Color.white;
+
+            // ACE3-Style Live Laminated DOPE Ballistic Range Card ([K] toggle) clipped to left bezel!
+            if (p.ShowDopeCard)
+            {
+                var rifle = p.CharacterRig?.Rifle?.Def ?? GameConfig.GetRifle("m24");
+                Vector3 wVec = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : Vector3.zero;
+                float crossWind = p.PlayerCam != null ? Vector3.Dot(wVec, p.PlayerCam.transform.right) : wVec.magnitude;
+                Rect dope = new Rect(16f, h * 0.5f - 84f, 198f, 162f);
+                GUI.color = new Color(0.11f, 0.12f, 0.09f, 0.92f);
+                GUI.DrawTexture(dope, _whiteTex);
+                GUI.color = Color.white;
+                DrawBorder(dope, new Color(0.62f, 0.72f, 0.44f, 0.75f));
+                GUI.Label(new Rect(dope.x + 8f, dope.y + 5f, 182f, 24f), $"DOPE CARD · {rifle.name}", _h2Style);
+                GUI.Label(new Rect(dope.x + 8f, dope.y + 29f, 182f, 18f), $"ZERO {p.ZeroDistance:F0}m · XWND {crossWind:+0.0;-0.0}m/s", _smallStyle);
+                GUI.Label(new Rect(dope.x + 8f, dope.y + 47f, 182f, 18f), "RNG     DROP     WIND", _smallStyle);
+                float[] ranges = { 100f, 200f, 300f, 400f, 500f };
+                for (int ri = 0; ri < ranges.Length; ri++)
+                {
+                    BallisticsSystem.ComputeDopeHoldMils(rifle.muzzleVelocity, p.ZeroDistance, ranges[ri], crossWind, out float dMil, out float wMil);
+                    GUI.Label(new Rect(dope.x + 8f, dope.y + 65f + ri * 18f, 182f, 18f),
+                        $"{ranges[ri],3:F0}m   {dMil:+0.0;-0.0}m   {wMil:+0.0;-0.0}m", _smallStyle);
+                }
+            }
 
             // Integrated Tactical Laser Rangefinder & Ballistic Turret Readout inside lower-right glass (crisp high-contrast phosphor!)
             string rf = p.RangefinderDist > 1f ? $"{p.RangefinderDist:F0}m" : "---";

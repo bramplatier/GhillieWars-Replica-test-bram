@@ -16,6 +16,8 @@ namespace GhillieWars
             public Vector3 pos;
             public Vector3 vel;
             public float age;
+            public bool penetrated;
+            public float damageScale;
             public LineRenderer vaporTrail;
             public List<Vector3> trailPts;
         }
@@ -80,6 +82,27 @@ namespace GhillieWars
             return p;
         }
 
+        // Exact ACE3-style DOPE Ballistic Card solver: computes live Mil-Dot drop & crosswind holdover at any range!
+        public static void ComputeDopeHoldMils(float muzzleVel, float zeroDistMeters, float targetDistMeters, float crosswindMps, out float dropMils, out float windMils)
+        {
+            float zeroRad = ComputeZeroElevationRad(muzzleVel, zeroDistMeters);
+            Vector3 initVel = new Vector3(0f, Mathf.Sin(zeroRad) * muzzleVel, Mathf.Cos(zeroRad) * muzzleVel);
+            Vector3 p = Vector3.zero, v = initVel;
+            Vector3 wind = new Vector3(crosswindMps * 1.85f, 0f, 0f);
+            float dt = 0.01f;
+            for (int i = 0; i < 400 && p.z < targetDistMeters; i++)
+            {
+                Vector3 relV = v - wind;
+                Vector3 acc = Vector3.down * Gravity - relV * (relV.magnitude * DragCoeff);
+                v += acc * dt;
+                p += v * dt;
+            }
+            float d = Mathf.Max(1f, targetDistMeters);
+            // 1 Mil = 1/1000 radian = 0.1m at 100m -> holdUp = -p.y / d * 1000
+            dropMils = (-p.y / d) * 1000f;
+            windMils = (p.x / d) * 1000f;
+        }
+
         public void FireShot(string shooterId, bool isLocal, RifleDef rifle, Vector3 muzzlePos, Vector3 aimDir, float zeroMeters, bool suppressed, bool allowBulletCam = false)
         {
             float zeroRad = ComputeZeroElevationRad(rifle.muzzleVelocity, zeroMeters);
@@ -106,6 +129,8 @@ namespace GhillieWars
                 pos = muzzlePos,
                 vel = initVel,
                 age = 0f,
+                penetrated = false,
+                damageScale = 1f,
                 vaporTrail = lr,
                 trailPts = new List<Vector3>(32) { muzzlePos }
             });
@@ -213,6 +238,23 @@ namespace GhillieWars
                             }
                             else
                             {
+                                // ACE3-style High-Velocity Wood Penetration (M24 / M40A3 / VZ54 punch through timber walls & fences!)
+                                var pen = hit.collider.GetComponent<PenetrableCover>();
+                                if (pen != null && !b.penetrated && pen.materialType == "wood" && b.vel.magnitude > 520f && pen.thicknessMeters <= 0.65f)
+                                {
+                                    Vector3 dir = seg / segLen;
+                                    SpawnImpactEffect(hit.point, hit.normal, "wood");
+                                    Vector3 exitPos = hit.point + dir * (pen.thicknessMeters + 0.16f);
+                                    SpawnImpactEffect(exitPos, dir, "wood");
+                                    SpatialAudioManager.Instance?.Play3D("wood_penetration", hit.point, 0.86f, 95f, 0.08f);
+                                    b.penetrated = true;
+                                    b.damageScale = 0.72f;
+                                    b.pos = exitPos;
+                                    // Energy loss + slight realistic ballistic deflection after punching through timber
+                                    b.vel = (b.vel.normalized + new Vector3(Random.Range(-0.011f, 0.011f), Random.Range(-0.009f, 0.009f), Random.Range(-0.011f, 0.011f))).normalized * (b.vel.magnitude * 0.68f);
+                                    continue;
+                                }
+
                                 string surf = TerrainWorldBuilder.Instance != null
                                     ? TerrainWorldBuilder.Instance.SampleSurface(hit.point.x, hit.point.z)
                                     : "stone";
@@ -293,6 +335,7 @@ namespace GhillieWars
             else if (surface == "metal" || surface == "rust") c = new Color(1f, 0.78f, 0.32f, 0.95f);
             else if (surface == "flesh") c = new Color(0.75f, 0.14f, 0.12f, 0.9f);
             else if (surface == "stone" || surface == "concrete" || surface == "rubble") c = new Color(0.72f, 0.71f, 0.68f, 0.85f);
+            else if (surface == "wood") c = new Color(0.64f, 0.44f, 0.24f, 0.92f);
             m.startColor = c;
 
             var em = ps.emission;
