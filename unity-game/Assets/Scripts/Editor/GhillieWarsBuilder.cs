@@ -14,6 +14,7 @@ public static class GhillieWarsBuilder
     private const string MatRoot = "Assets/Resources/Materials";
     private const string PhotoSrcRoot = "Assets/Resources/Photogrammetry";
     private const string PhotoPrefabRoot = "Assets/Resources/PhotogrammetryPrefabs";
+    private const string CustomModelsRoot = "Assets/Resources/Models";
     private const string ScenePath = "Assets/Scenes/GhillieWarsMain.unity";
     private const string WinBuildPath = "Builds/Windows/GhillieWars.exe";
     private const string LinuxBuildPath = "Builds/Linux/GhillieWars.x86_64";
@@ -57,7 +58,10 @@ public static class GhillieWarsBuilder
     [MenuItem("Ghillie Wars/Build Fast (Windows + Linux)")]
     public static void BuildFastCrossPlatform()
     {
+        PackPolyHavenTextures();
         ConfigureAllTextures();
+        ConfigureCustomBlenderModels();
+        BuildPhotogrammetryPrefabs();
         CreateHDRPTemplateMaterials();
         ConfigurePipelineQuality();
         BuildWindowsExecutable();
@@ -231,6 +235,33 @@ public static class GhillieWarsBuilder
         AssetDatabase.Refresh();
     }
 
+    private static void ConfigureCustomBlenderModels()
+    {
+        if (!Directory.Exists(CustomModelsRoot)) return;
+        string[] fbxs = Directory.GetFiles(CustomModelsRoot, "*.fbx", SearchOption.AllDirectories);
+        foreach (string raw in fbxs)
+        {
+            string p = raw.Replace("\\", "/");
+            var mi = AssetImporter.GetAtPath(p) as ModelImporter;
+            if (mi == null) continue;
+            bool dirty = false;
+            if (mi.materialImportMode != ModelImporterMaterialImportMode.ImportStandard)
+            {
+                mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+                dirty = true;
+            }
+            if (!mi.importNormals.Equals(ModelImporterNormals.Import))
+            {
+                mi.importNormals = ModelImporterNormals.Import;
+                dirty = true;
+            }
+            if (dirty) mi.SaveAndReimport();
+        }
+        AssetDatabase.Refresh();
+    }
+
+    // Multi-Material CC0 Photogrammetry Compiler: maps EACH submesh material slot (bark vs trunk vs leaves/twigs/needles)
+    // to its exact HDRP/Lit opaque PBR or alpha-cutout double-sided foliage material!
     private static void BuildPhotogrammetryPrefabs()
     {
         if (!Directory.Exists(PhotoSrcRoot)) return;
@@ -249,113 +280,42 @@ public static class GhillieWarsBuilder
             string fbxPath = Path.Combine(dir, $"{id}.fbx").Replace("\\", "/");
             if (!File.Exists(fbxPath)) continue;
 
-            // Ensure ModelImporter reads normals cleanly and optimizes mesh
+            // Keep FBX material slot names so multi-material trees (bark vs leaves/twigs) map accurately!
             var mi = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
-            if (mi != null && mi.materialImportMode != ModelImporterMaterialImportMode.None)
+            if (mi != null && mi.materialImportMode != ModelImporterMaterialImportMode.ImportStandard)
             {
-                mi.materialImportMode = ModelImporterMaterialImportMode.None;
+                mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
                 mi.meshOptimizationFlags = MeshOptimizationFlags.Everything;
                 mi.SaveAndReimport();
             }
-
-            string texDir = Path.Combine(dir, "textures").Replace("\\", "/");
-            string diffPath = FindFirstMatching(texDir, "_diffuse", "_diff");
-            string norPath = FindFirstMatching(texDir, "_nor_gl", "_nor");
-            string armPath = FindFirstMatching(texDir, "_arm");
-            string alphaPath = FindFirstMatching(texDir, "_alpha", "_opacity");
-
-            string finalAlbedoPath = diffPath;
-            bool isFoliage = !string.IsNullOrEmpty(alphaPath) && !string.IsNullOrEmpty(diffPath);
-            if (isFoliage)
-            {
-                finalAlbedoPath = $"{texDir}/{id}_cutout.png";
-                CompositeDiffuseAlpha(diffPath, alphaPath, finalAlbedoPath);
-                AssetDatabase.ImportAsset(finalAlbedoPath);
-                var ci = AssetImporter.GetAtPath(finalAlbedoPath) as TextureImporter;
-                if (ci != null)
-                {
-                    ci.sRGBTexture = true;
-                    ci.alphaIsTransparency = true;
-                    ci.mipMapsPreserveCoverage = true;
-                    ci.alphaTestReferenceValue = 0.36f;
-                    ci.isReadable = false;
-                    ci.textureCompression = TextureImporterCompression.Compressed;
-                    ci.SaveAndReimport();
-                }
-            }
-
-            string maskPath = null;
-            if (!string.IsNullOrEmpty(armPath))
-            {
-                maskPath = $"{texDir}/{id}_mask.png";
-                PackArmToHdrpMask(armPath, maskPath);
-                AssetDatabase.ImportAsset(maskPath);
-                var mImp = AssetImporter.GetAtPath(maskPath) as TextureImporter;
-                if (mImp != null)
-                {
-                    mImp.sRGBTexture = false;
-                    mImp.alphaIsTransparency = false;
-                    mImp.isReadable = false;
-                    mImp.textureCompression = TextureImporterCompression.Compressed;
-                    mImp.SaveAndReimport();
-                }
-                // Release readable flag on source arm
-                var aImp = AssetImporter.GetAtPath(armPath) as TextureImporter;
-                if (aImp != null) { aImp.isReadable = false; aImp.textureCompression = TextureImporterCompression.Compressed; aImp.SaveAndReimport(); }
-            }
-
-            if (!string.IsNullOrEmpty(norPath))
-            {
-                var nImp = AssetImporter.GetAtPath(norPath) as TextureImporter;
-                if (nImp != null && nImp.textureType != TextureImporterType.NormalMap)
-                {
-                    nImp.textureType = TextureImporterType.NormalMap;
-                    nImp.sRGBTexture = false;
-                    nImp.SaveAndReimport();
-                }
-            }
-
-            // Build HDRP/Lit material for this photogrammetry model
-            var mat = new Material(lit);
-            var albTex = !string.IsNullOrEmpty(finalAlbedoPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(finalAlbedoPath) : null;
-            var norTex = !string.IsNullOrEmpty(norPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(norPath) : null;
-            var mskTex = !string.IsNullOrEmpty(maskPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(maskPath) : null;
-
-            if (albTex != null) mat.SetTexture("_BaseColorMap", albTex);
-            mat.SetColor("_BaseColor", Color.white);
-            if (norTex != null) { mat.SetTexture("_NormalMap", norTex); mat.SetFloat("_NormalScale", 1.25f); }
-            if (mskTex != null)
-            {
-                mat.SetTexture("_MaskMap", mskTex);
-                mat.SetFloat("_SmoothnessRemapMin", 0.04f);
-                mat.SetFloat("_SmoothnessRemapMax", isFoliage ? 0.28f : 0.48f);
-            }
-            else mat.SetFloat("_Smoothness", isFoliage ? 0.22f : 0.30f);
-
-            if (isFoliage)
-            {
-                mat.SetFloat("_AlphaCutoffEnable", 1f);
-                mat.SetFloat("_AlphaCutoff", 0.34f);
-                mat.SetFloat("_AlphaCutoffShadow", 0.34f);
-                mat.SetFloat("_DoubleSidedEnable", 1f);
-                mat.SetFloat("_DoubleSidedNormalMode", 1f);
-            }
-            mat.enableInstancing = true;
-            HDShaderUtils.ResetMaterialKeywords(mat);
-            string matPath = $"{PhotoPrefabRoot}/{id}_HDRP.mat";
-            SaveMat(mat, matPath);
-            mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
 
             var fbxAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
             if (fbxAsset == null) continue;
             var inst = (GameObject)PrefabUtility.InstantiatePrefab(fbxAsset);
             inst.name = id;
+
+            string texId = id.EndsWith("_lod1") ? id.Substring(0, id.Length - 5) : id;
+            string texDir = Path.Combine(PhotoSrcRoot, texId, "textures").Replace("\\", "/");
+            var slotMatCache = new System.Collections.Generic.Dictionary<string, Material>();
+
             foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true))
             {
-                var mats = new Material[r.sharedMaterials.Length];
-                for (int m = 0; m < mats.Length; m++) mats[m] = mat;
-                r.sharedMaterials = mats;
+                var origMats = r.sharedMaterials;
+                var newMats = new Material[Mathf.Max(1, origMats.Length)];
+                for (int m = 0; m < newMats.Length; m++)
+                {
+                    string slotName = (m < origMats.Length && origMats[m] != null) ? origMats[m].name : texId;
+                    string key = slotName.ToLowerInvariant();
+                    if (!slotMatCache.TryGetValue(key, out Material builtMat))
+                    {
+                        builtMat = BuildSubmeshHdrpMaterial(lit, texId, slotName, texDir);
+                        slotMatCache[key] = builtMat;
+                    }
+                    newMats[m] = builtMat;
+                }
+                r.sharedMaterials = newMats;
             }
+
             string pfPath = $"{PhotoPrefabRoot}/{id}.prefab";
             PrefabUtility.SaveAsPrefabAsset(inst, pfPath);
             Object.DestroyImmediate(inst);
@@ -364,7 +324,166 @@ public static class GhillieWarsBuilder
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log($"[GhillieWarsBuilder] Compiled {built} CC0 Photogrammetry HDRP Prefabs into {PhotoPrefabRoot}!");
+        Debug.Log($"[GhillieWarsBuilder] Compiled {built} Multi-Material CC0 Photogrammetry HDRP Prefabs into {PhotoPrefabRoot}!");
+    }
+
+    private static Material BuildSubmeshHdrpMaterial(Shader lit, string modelId, string slotName, string texDir)
+    {
+        string safeSlot = System.Text.RegularExpressions.Regex.Replace(slotName, @"[^a-zA-Z0-9_]", "_");
+        string slotLow = slotName.ToLowerInvariant();
+        string idLow = modelId.ToLowerInvariant();
+
+        // Derive best texture prefix for this submesh (e.g. fir_tree_01_twig, tree_small_02_leaves, pine_roots_a)
+        string[] prefixes = BuildSlotPrefixes(slotLow, idLow);
+
+        string diffPath = FindBestSlotTex(texDir, prefixes, "_diff", "_diffuse");
+        string norPath = FindBestSlotTex(texDir, prefixes, "_nor_gl", "_nor");
+        string armPath = FindBestSlotTex(texDir, prefixes, "_arm");
+        string alphaPath = FindBestSlotTex(texDir, prefixes, "_alpha", "_opacity");
+
+        // Never accidentally apply a twig/leaf alpha mask onto a bark/trunk submesh!
+        bool slotLooksWoody = slotLow.Contains("bark") || slotLow.Contains("trunk") || slotLow.Contains("dead_branch") || slotLow.Contains("branches");
+        if (slotLooksWoody && alphaPath != null && !alphaPath.ToLowerInvariant().Contains("branch")) alphaPath = null;
+
+        bool isFoliage = !string.IsNullOrEmpty(alphaPath) && !string.IsNullOrEmpty(diffPath);
+        string finalAlbedoPath = diffPath;
+        if (isFoliage)
+        {
+            finalAlbedoPath = $"{texDir}/{safeSlot}_cutout.png";
+            CompositeDiffuseAlpha(diffPath, alphaPath, finalAlbedoPath);
+            AssetDatabase.ImportAsset(finalAlbedoPath);
+            var ci = AssetImporter.GetAtPath(finalAlbedoPath) as TextureImporter;
+            if (ci != null)
+            {
+                ci.sRGBTexture = true;
+                ci.alphaIsTransparency = true;
+                ci.mipMapsPreserveCoverage = true;
+                ci.alphaTestReferenceValue = 0.34f;
+                ci.isReadable = false;
+                ci.textureCompression = TextureImporterCompression.Compressed;
+                ci.SaveAndReimport();
+            }
+        }
+
+        string maskPath = null;
+        if (!string.IsNullOrEmpty(armPath))
+        {
+            maskPath = $"{texDir}/{safeSlot}_mask.png";
+            PackArmToHdrpMask(armPath, maskPath);
+            AssetDatabase.ImportAsset(maskPath);
+            var mImp = AssetImporter.GetAtPath(maskPath) as TextureImporter;
+            if (mImp != null)
+            {
+                mImp.sRGBTexture = false;
+                mImp.alphaIsTransparency = false;
+                mImp.isReadable = false;
+                mImp.textureCompression = TextureImporterCompression.Compressed;
+                mImp.SaveAndReimport();
+            }
+            var aImp = AssetImporter.GetAtPath(armPath) as TextureImporter;
+            if (aImp != null) { aImp.isReadable = false; aImp.textureCompression = TextureImporterCompression.Compressed; aImp.SaveAndReimport(); }
+        }
+
+        if (!string.IsNullOrEmpty(norPath))
+        {
+            var nImp = AssetImporter.GetAtPath(norPath) as TextureImporter;
+            if (nImp != null && nImp.textureType != TextureImporterType.NormalMap)
+            {
+                nImp.textureType = TextureImporterType.NormalMap;
+                nImp.sRGBTexture = false;
+                nImp.SaveAndReimport();
+            }
+        }
+
+        var mat = new Material(lit);
+        var albTex = !string.IsNullOrEmpty(finalAlbedoPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(finalAlbedoPath) : null;
+        var norTex = !string.IsNullOrEmpty(norPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(norPath) : null;
+        var mskTex = !string.IsNullOrEmpty(maskPath) ? AssetDatabase.LoadAssetAtPath<Texture2D>(maskPath) : null;
+
+        if (albTex != null) mat.SetTexture("_BaseColorMap", albTex);
+        mat.SetColor("_BaseColor", isFoliage ? new Color(0.92f, 0.96f, 0.88f) : Color.white);
+        if (norTex != null) { mat.SetTexture("_NormalMap", norTex); mat.SetFloat("_NormalScale", 1.25f); }
+        if (mskTex != null)
+        {
+            mat.SetTexture("_MaskMap", mskTex);
+            mat.SetFloat("_SmoothnessRemapMin", 0.04f);
+            mat.SetFloat("_SmoothnessRemapMax", isFoliage ? 0.24f : 0.46f);
+        }
+        else mat.SetFloat("_Smoothness", isFoliage ? 0.20f : 0.28f);
+
+        if (isFoliage)
+        {
+            mat.SetFloat("_AlphaCutoffEnable", 1f);
+            mat.SetFloat("_AlphaCutoff", 0.34f);
+            mat.SetFloat("_AlphaCutoffShadow", 0.34f);
+            mat.SetFloat("_DoubleSidedEnable", 1f);
+            mat.SetFloat("_DoubleSidedNormalMode", 0f); // Upward-biased hemisphere normals — prevents jet-black photogrammetry foliage backfaces!
+        }
+        mat.enableInstancing = true;
+        HDShaderUtils.ResetMaterialKeywords(mat);
+        string matPath = $"{PhotoPrefabRoot}/{modelId}_{safeSlot}_HDRP.mat";
+        SaveMat(mat, matPath);
+        return AssetDatabase.LoadAssetAtPath<Material>(matPath);
+    }
+
+    private static string[] BuildSlotPrefixes(string slotLow, string idLow)
+    {
+        var list = new System.Collections.Generic.List<string> { slotLow };
+        // Handle Poly Haven minor naming mismatches (e.g. tree_small_02_branches -> tree_small_02_branch, trunk_c -> trunk_b, dead_branches -> bark)
+        if (slotLow.EndsWith("branches")) list.Add(slotLow.Substring(0, slotLow.Length - 2));
+        if (slotLow.Contains("dead_branch")) list.Add(idLow + "_bark");
+        if (slotLow.EndsWith("_trunk") || slotLow.EndsWith("_trunk_c")) list.Add(idLow + "_trunk_b");
+        if (slotLow.EndsWith("_trunk")) list.Add(idLow + "_");
+        if (slotLow.Contains("leaves")) list.Add(idLow + "_leaves");
+        if (slotLow.Contains("twig")) list.Add(idLow + "_twig");
+        list.Add(idLow);
+        return list.ToArray();
+    }
+
+    private static string FindBestSlotTex(string dir, string[] prefixes, params string[] mapTypes)
+    {
+        if (!Directory.Exists(dir)) return null;
+        string[] files = Directory.GetFiles(dir);
+        bool isAlphaSearch = mapTypes.Length > 0 && (mapTypes[0].Contains("alpha") || mapTypes[0].Contains("opacity"));
+
+        // Pass 1: EXACT prefix + mapType match (prevents trunk slot `island_tree_01` from grabbing `island_tree_01_leaves_alpha`!)
+        foreach (string pref in prefixes)
+        {
+            foreach (string mt in mapTypes)
+            {
+                string exactPrefix = pref + mt;
+                foreach (string ext in isAlphaSearch ? new[] { ".png", ".jpg" } : new[] { ".jpg", ".png" })
+                {
+                    foreach (string f in files)
+                    {
+                        string n = Path.GetFileName(f).ToLowerInvariant();
+                        if (n.EndsWith(".meta") || n.EndsWith("_cutout.png") || n.EndsWith("_mask.png")) continue;
+                        if (n.StartsWith(exactPrefix) && n.EndsWith(ext)) return f.Replace("\\", "/");
+                    }
+                }
+            }
+        }
+        // Pass 2: Loose prefix match ONLY for non-alpha maps (e.g. Barrel_01_oxide_green_diff.jpg)
+        if (!isAlphaSearch)
+        {
+            foreach (string pref in prefixes)
+            {
+                foreach (string mt in mapTypes)
+                {
+                    foreach (string ext in new[] { ".jpg", ".png" })
+                    {
+                        foreach (string f in files)
+                        {
+                            string n = Path.GetFileName(f).ToLowerInvariant();
+                            if (n.EndsWith(".meta") || n.EndsWith("_cutout.png") || n.EndsWith("_mask.png")) continue;
+                            if (n.StartsWith(pref) && n.Contains(mt) && n.EndsWith(ext)) return f.Replace("\\", "/");
+                        }
+                    }
+                }
+            }
+            return FindFirstMatching(dir, mapTypes);
+        }
+        return null;
     }
 
     private static string FindFirstMatching(string dir, params string[] substrings)

@@ -94,14 +94,21 @@ namespace GhillieWars
             yield return Capture("05_customize_studio_ghillie.png");
             _game.CloseCustomizeStudio();
 
-            // SHOT 1: MAP 1 — Dense Forest Morning + sculpted M24 SWS, 1P gloved hands, Picatinny rail, turrets & fluted barrel!
+            // SHOT 1: MAP 1 — Dense Forest Morning + Blender AAA M24 SWS, 1P gloved hands & lush alpine fir/oak valley vista!
             var forestMap = GameConfig.GetMap("dense_forest");
             GameConfig.Profile.activeSlot = 0;
             _game.LaunchMatch(forestMap, GameModeType.BattleRoyale, TimeOfDayType.Morning, WeatherType.Clear, 1337, true, new Vector3(26f, 0f, -24f));
             _game.LocalPlayer.InputEnabled = false;
-            float fY = TerrainWorldBuilder.Instance.SampleHeight(22f, -26f);
-            _game.LocalPlayer.ForcePoseForQA(new Vector3(22f, fY, -26f), -68f, 3f, Stance.Crouch, false, false);
+            foreach (var b in _game.Bots) b.enabled = false; // Keep QA scenes clean & undisturbed!
+            float fY = TerrainWorldBuilder.Instance.SampleHeight(28f, -32f);
+            // Clear elevated forest ridge overlook showing towering alpine firs, woodland oaks, golden river mist & Blender M24 SWS!
+            _game.LocalPlayer.ForcePoseForQA(new Vector3(28f, fY, -32f), -52f, 5f, Stance.Crouch, false, false);
             yield return Capture("01_dense_forest_rifle.png");
+
+            // SHOT 7 (Section 29.10 Close-Up): Dry-ground close-up of leveled notched-log Blender Cabin, crates/ammo/firepit & AAA alpine firs!
+            Vector3 campCamPos = new Vector3(-24.5f, TerrainWorldBuilder.Instance.SampleHeight(-24.5f, -33.5f), -33.5f);
+            _game.LocalPlayer.ForcePoseForQA(campCamPos, -135f, 2f, Stance.Crouch, false, false);
+            yield return Capture("07_closeup_cabin_forest.png");
 
             // Automated Concealment Check (Dense Forest match vs Snow mismatch)
             var woodCamo = CamoLoadout.ForMap("dense_forest");
@@ -135,6 +142,7 @@ namespace GhillieWars
             GameConfig.ActiveLoadout.bipod = true;
             _game.LaunchMatch(meadowMap, GameModeType.BattleRoyale, TimeOfDayType.Day, WeatherType.Clear, 2026, true, new Vector3(-22f, 0f, 8f));
             _game.LocalPlayer.InputEnabled = false;
+            foreach (var b in _game.Bots) b.enabled = false;
             Vector3 mPos = new Vector3(-16f, TerrainWorldBuilder.Instance.SampleHeight(-16f, 6f), 6f);
             // Look across rolling wildflower meadow, hedgerow, muddy lane & distant timber barn
             _game.LocalPlayer.ForcePoseForQA(mPos, 118f, 3f, Stance.Crouch, false, false);
@@ -147,17 +155,39 @@ namespace GhillieWars
             report["smoke_los_obstruction"] = smokeObs;
             report["smoke_los_passed"] = smokeObs > 0.65f;
 
-            // SHOT 3: MAP 3 — Snow Forest & Mountain through new Machined FFP Mil-Dot Optical Glass Scope!
+            // SHOT 3: MAP 3 — Snow Forest & Mountain through Machined FFP Mil-Dot Scope targeting alpine sniper with guaranteed clear LOS!
             var snowMap = GameConfig.GetMap("snow_mountain");
             GameConfig.Profile.activeSlot = 2; // Alpine Ghost + M40A3
-            _game.LaunchMatch(snowMap, GameModeType.BattleRoyale, TimeOfDayType.Day, WeatherType.Snow, 4040, true, new Vector3(-16f, 0f, -38f));
+            _game.LaunchMatch(snowMap, GameModeType.BattleRoyale, TimeOfDayType.Day, WeatherType.Snow, 4040, true, new Vector3(-34f, 0f, 32f));
             _game.LocalPlayer.InputEnabled = false;
-            Vector3 sniperPos = new Vector3(-16f, TerrainWorldBuilder.Instance.SampleHeight(-16f, -38f), -38f);
+            Vector3 sniperPos = new Vector3(44f, TerrainWorldBuilder.Instance.SampleHeight(44f, -34f), -34f);
+            Vector3 targetPos = new Vector3(16f, TerrainWorldBuilder.Instance.SampleHeight(16f, 24f), 24f);
+            // Dynamically pick an alpine vantage pair with verified zero terrain crest obstruction!
+            Vector2[] pairs =
+            {
+                new Vector2(-34f, 44f), new Vector2(-10f, 92f),
+                new Vector2(46f, -38f), new Vector2(12f, 18f),
+                new Vector2(18f, -52f), new Vector2(-24f, -12f),
+                new Vector2(-24f, 52f), new Vector2(26f, 64f),
+            };
+            for (int pi = 0; pi < pairs.Length; pi += 2)
+            {
+                Vector3 a = new Vector3(pairs[pi].x, TerrainWorldBuilder.Instance.SampleHeight(pairs[pi].x, pairs[pi].y), pairs[pi].y);
+                Vector3 b = new Vector3(pairs[pi + 1].x, TerrainWorldBuilder.Instance.SampleHeight(pairs[pi + 1].x, pairs[pi + 1].y), pairs[pi + 1].y);
+                bool clear = true;
+                for (int s = 1; s <= 18; s++)
+                {
+                    float u = s / 19f;
+                    Vector3 p = Vector3.Lerp(a + Vector3.up * 1.65f, b + Vector3.up * 1.10f, u);
+                    if (TerrainWorldBuilder.Instance.SampleHeight(p.x, p.z) > p.y - 0.55f) { clear = false; break; }
+                }
+                if (clear) { sniperPos = a; targetPos = b; break; }
+            }
             if (_game.Bots.Count > 0)
             {
-                // Place hostile sniper clearly visible on the alpine snow clearing with unobstructed LOS for LRF lock!
-                Vector3 targetPos = new Vector3(14f, TerrainWorldBuilder.Instance.SampleHeight(14f, 18f), 18f);
+                foreach (var b in _game.Bots) b.enabled = false; // Hold target sniper steady dead-center on FFP red crosshair!
                 _game.Bots[0].transform.position = targetPos;
+                _game.Bots[0].transform.rotation = Quaternion.LookRotation((sniperPos - targetPos).normalized, Vector3.up);
                 _game.Bots[0].Rig?.UpdatePose(Stance.Stand, 0f, 0f, true, 0f, 1f);
                 Vector3 dir = (targetPos + Vector3.up * 1.15f) - (sniperPos + Vector3.up * 1.65f);
                 float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
@@ -182,14 +212,20 @@ namespace GhillieWars
 
             // Shader Audit (ZERO missing/Hidden/InternalErrorShader materials!)
             int brokenShaders = 0;
+            var brokenList = new List<string>();
             foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
                 foreach (var m in r.sharedMaterials)
                 {
-                    if (m == null || m.shader == null || m.shader.name.Contains("InternalErrorShader")) brokenShaders++;
+                    if (m == null || m.shader == null || m.shader.name.Contains("InternalErrorShader"))
+                    {
+                        brokenShaders++;
+                        if (brokenList.Count < 8) brokenList.Add($"{r.gameObject.name}:{(m == null ? "NULL" : m.name)}");
+                    }
                 }
             }
             report["broken_shader_materials"] = brokenShaders;
+            if (brokenList.Count > 0) report["broken_shader_details"] = brokenList;
             report["avg_fps"] = _fpsSamples > 0 ? Mathf.Round(_fpsSum / _fpsSamples) : 0f;
             report["exception_count"] = _exceptionCount;
             report["exceptions"] = _exceptions;

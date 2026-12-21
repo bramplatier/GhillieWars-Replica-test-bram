@@ -174,6 +174,15 @@ namespace GhillieWars
             HedgerowLines.Add(new HedgerowSegment { start = new Vector3(58f, 0f, -72f), end = new Vector3(82f, 0f, -6f), width = 3.2f });
         }
 
+        // Smoothly levels terrain pads under architectural landmarks so cabin/barn/watchtower sit flush with zero slope clipping!
+        private static float ApplyFlatPad(float h, float x, float z, float px, float pz, float padR, float blendR, float targetH)
+        {
+            float d = Hypot(x - px, z - pz);
+            if (d >= blendR) return h;
+            float t = 1f - Mathf.SmoothStep(padR, blendR, d);
+            return Mathf.Lerp(h, targetH, t);
+        }
+
         // Deterministic analytic terrain heightfield — matches terrain mesh & physics 1:1
         public float SampleHeight(float x, float z)
         {
@@ -182,40 +191,60 @@ namespace GhillieWars
 
             if (id == "snow_mountain")
             {
-                float n1 = Mathf.PerlinNoise(x * 0.0105f + 33f, z * 0.0105f + 51f);
-                float n2 = Mathf.PerlinNoise(x * 0.026f + 91f, z * 0.026f + 17f);
-                float n3 = Mathf.PerlinNoise(x * 0.062f + 12f, z * 0.062f + 88f);
-                float ridge = 1f - Mathf.Abs(n1 * 2f - 1f);
-                float subRidge = 1f - Mathf.Abs(n2 * 2f - 1f);
-                float bowl = Mathf.Clamp01(Hypot(x, z) / 148f);
-                // Natural alpine summit overlook in NE + snow valley basin + crisp wind-carved drifts
-                float crag = Mathf.Exp(-((x - 74f) * (x - 74f) + (z + 68f) * (z + 68f)) / 1400f) * 14f;
-                return ridge * ridge * 24f + subRidge * 6.5f + (n3 - 0.5f) * 1.9f + bowl * bowl * 16f + crag - 7.5f;
+                float h = SampleRawSnow(x, z);
+                h = ApplyFlatPad(h, x, z, -38f, 54f, 6.5f, 13.5f, SampleRawSnow(-38f, 54f));
+                h = ApplyFlatPad(h, x, z, 52f, -48f, 5.2f, 11.5f, SampleRawSnow(52f, -48f));
+                return h;
             }
 
             if (id == "meadow_countryside")
             {
-                float n1 = (Mathf.PerlinNoise(x * 0.0115f + 22f, z * 0.0115f + 64f) - 0.5f) * 16.5f;
-                float n2 = (Mathf.PerlinNoise(x * 0.032f + 8f, z * 0.032f + 31f) - 0.5f) * 4.2f;
-                float n3 = (Mathf.PerlinNoise(x * 0.075f + 51f, z * 0.075f + 19f) - 0.5f) * 1.1f;
-                // Gentle knolls & outer rolling ridge framing the countryside valley
-                float rim = Mathf.Pow(Mathf.Clamp01(Hypot(x, z) / 164f), 2.1f) * 13f;
-                // Subtle sunken country farm track ruts
-                float laneCut = SamplePathFactor(x, z) * -0.55f;
-                return n1 + n2 + n3 + rim + laneCut;
+                float h = SampleRawMeadow(x, z);
+                h = ApplyFlatPad(h, x, z, 38f, -32f, 7.2f, 14.5f, SampleRawMeadow(38f, -32f));
+                return h;
             }
 
             // Default: dense_forest — scenic winding river ravine + waterfall cliff shelf + layered timber ridges
             {
-                float riverX = Mathf.Sin(z * 0.022f) * 28f - 18f;
-                float distRiver = Mathf.Abs(x - riverX);
-                float riverCut = Mathf.Exp(-(distRiver * distRiver) / 320f) * -6.6f;
-                float cliffCove = Mathf.Exp(-((x + 62f) * (x + 62f) + (z - 22f) * (z - 22f)) / 820f) * 14.2f;
-                float n1 = (Mathf.PerlinNoise(x * 0.014f + 14f, z * 0.014f + 42f) - 0.5f) * 15.0f;
-                float n2 = (Mathf.PerlinNoise(x * 0.040f + 67f, z * 0.040f + 11f) - 0.5f) * 3.8f;
-                float rim = Mathf.Pow(Mathf.Clamp01(Hypot(x, z) / 168f), 2.2f) * 17f;
-                return n1 + n2 + riverCut + cliffCove + rim;
+                float h = SampleRawForest(x, z);
+                h = ApplyFlatPad(h, x, z, -34f, -44f, 6.2f, 13.5f, SampleRawForest(-34f, -44f) + 0.6f);
+                h = ApplyFlatPad(h, x, z, 68f, -52f, 5.2f, 11.5f, SampleRawForest(68f, -52f));
+                return h;
             }
+        }
+
+        private float SampleRawSnow(float x, float z)
+        {
+            float n1 = Mathf.PerlinNoise(x * 0.0105f + 33f, z * 0.0105f + 51f);
+            float n2 = Mathf.PerlinNoise(x * 0.026f + 91f, z * 0.026f + 17f);
+            float n3 = Mathf.PerlinNoise(x * 0.062f + 12f, z * 0.062f + 88f);
+            float ridge = 1f - Mathf.Abs(n1 * 2f - 1f);
+            float subRidge = 1f - Mathf.Abs(n2 * 2f - 1f);
+            float bowl = Mathf.Clamp01(Hypot(x, z) / 148f);
+            float crag = Mathf.Exp(-((x - 74f) * (x - 74f) + (z + 68f) * (z + 68f)) / 1400f) * 14f;
+            return ridge * ridge * 24f + subRidge * 6.5f + (n3 - 0.5f) * 1.9f + bowl * bowl * 16f + crag - 7.5f;
+        }
+
+        private float SampleRawMeadow(float x, float z)
+        {
+            float n1 = (Mathf.PerlinNoise(x * 0.0115f + 22f, z * 0.0115f + 64f) - 0.5f) * 16.5f;
+            float n2 = (Mathf.PerlinNoise(x * 0.032f + 8f, z * 0.032f + 31f) - 0.5f) * 4.2f;
+            float n3 = (Mathf.PerlinNoise(x * 0.075f + 51f, z * 0.075f + 19f) - 0.5f) * 1.1f;
+            float rim = Mathf.Pow(Mathf.Clamp01(Hypot(x, z) / 164f), 2.1f) * 13f;
+            float laneCut = SamplePathFactor(x, z) * -0.55f;
+            return n1 + n2 + n3 + rim + laneCut;
+        }
+
+        private float SampleRawForest(float x, float z)
+        {
+            float riverX = Mathf.Sin(z * 0.022f) * 28f - 18f;
+            float distRiver = Mathf.Abs(x - riverX);
+            float riverCut = Mathf.Exp(-(distRiver * distRiver) / 320f) * -6.6f;
+            float cliffCove = Mathf.Exp(-((x + 62f) * (x + 62f) + (z - 22f) * (z - 22f)) / 820f) * 14.2f;
+            float n1 = (Mathf.PerlinNoise(x * 0.014f + 14f, z * 0.014f + 42f) - 0.5f) * 15.0f;
+            float n2 = (Mathf.PerlinNoise(x * 0.040f + 67f, z * 0.040f + 11f) - 0.5f) * 3.8f;
+            float rim = Mathf.Pow(Mathf.Clamp01(Hypot(x, z) / 168f), 2.2f) * 17f;
+            return n1 + n2 + riverCut + cliffCove + rim;
         }
 
         public Vector3 SampleNormal(float x, float z)
@@ -292,11 +321,15 @@ namespace GhillieWars
                 tl.tileSize = new Vector2(i == 2 ? 10f : 7.2f, i == 2 ? 10f : 7.2f);
                 tl.smoothness = 0.16f;
                 tl.metallic = 0f;
-                // Keep Meadow countryside lush European green instead of sunlit bleached tan on distant slopes!
+                // Rich, grounded natural forest & countryside color balance (no sunlit bleached sandy hills!)
                 if (map.id == "meadow_countryside" && i == 0)
-                    tl.diffuseRemapMax = new Vector4(0.68f, 0.86f, 0.56f, 1f);
+                    tl.diffuseRemapMax = new Vector4(0.56f, 0.76f, 0.44f, 1f);
                 else if (map.id == "meadow_countryside" && i == 1)
-                    tl.diffuseRemapMax = new Vector4(0.60f, 0.76f, 0.50f, 1f);
+                    tl.diffuseRemapMax = new Vector4(0.50f, 0.68f, 0.42f, 1f);
+                else if (map.id == "dense_forest" && i == 0)
+                    tl.diffuseRemapMax = new Vector4(0.76f, 0.78f, 0.66f, 1f); // deep woodland leaf litter & humus
+                else if (map.id == "dense_forest" && i == 1)
+                    tl.diffuseRemapMax = new Vector4(0.48f, 0.66f, 0.38f, 1f); // shaded forest mossy glade green!
                 tl.maskMapRemapMin = new Vector4(0f, 0.35f, 0f, 0.02f);
                 tl.maskMapRemapMax = new Vector4(0.08f, 1.0f, 1.0f, layerTex[i] == "terrain_mud" ? 0.38f : 0.18f);
                 layers[i] = tl;
@@ -370,7 +403,7 @@ namespace GhillieWars
             {
                 case "snow_mountain": return new[] { "terrain_snow", "terrain_forest", "terrain_rock", "terrain_mud" };
                 case "meadow_countryside": return new[] { "terrain_meadow", "terrain_forest", "terrain_rock", "terrain_mud" };
-                default: return new[] { "terrain_forest", "terrain_meadow", "terrain_rock", "terrain_mud" };
+                default: return new[] { "forest_leaves_floor", "terrain_meadow", "terrain_rock", "terrain_mud" };
             }
         }
 
@@ -432,12 +465,14 @@ namespace GhillieWars
         {
             var rng = new System.Random(seed + map.id.GetHashCode());
             var rockMat = GameConfig.CreatePBRMaterial("terrain_rock", new Color(0.84f, 0.85f, 0.86f), 1.45f, 1.8f, 0.34f);
-            var woodMat = GameConfig.CreatePBRMaterial("terrain_wood", new Color(0.86f, 0.82f, 0.76f), 1.25f, 2.2f, 0.32f);
+            var woodMat = GameConfig.CreatePBRMaterial("cabin_planks", new Color(0.86f, 0.82f, 0.76f), 1.35f, 1.8f, 0.28f);
+            var logBarkMat = GameConfig.CreatePBRMaterial("pine_bark_real", new Color(0.84f, 0.78f, 0.72f), 1.45f, 1.4f, 0.22f);
             var snowRockMat = GameConfig.CreatePBRMaterial("terrain_snow", new Color(0.94f, 0.96f, 0.99f), 0.9f, 2.0f, 0.40f);
 
-            // 1. Real CC0 Poly Haven Photogrammetry Boulders & Mossy Rocks
+            // 1. Real CC0 Poly Haven Photogrammetry Boulders & Mossy Rocks (3 distinct scanned rock sets!)
             var phBoulder = GameConfig.LoadPhotogrammetryPrefab("boulder_01");
-            var phMossRock = GameConfig.LoadPhotogrammetryPrefab("rock_moss_set_01");
+            var phMossRock1 = GameConfig.LoadPhotogrammetryPrefab("rock_moss_set_01");
+            var phMossRock2 = GameConfig.LoadPhotogrammetryPrefab("rock_moss_set_02");
             int boulderCount = map.id == "snow_mountain" ? 86 : (map.id == "dense_forest" ? 68 : 42);
             for (int i = 0; i < boulderCount; i++)
             {
@@ -452,14 +487,20 @@ namespace GhillieWars
                 float rad = 1.15f + (float)rng.NextDouble() * 2.25f;
 
                 GameObject bGo;
-                GameObject srcPf = (map.id != "snow_mountain" && i % 2 == 0 && phMossRock != null) ? phMossRock : phBoulder;
+                GameObject srcPf = phBoulder;
+                float scaleMul = 0.74f;
+                if (map.id != "snow_mountain")
+                {
+                    if (i % 3 == 0 && phMossRock2 != null) { srcPf = phMossRock2; scaleMul = 1.45f; }
+                    else if (i % 3 == 1 && phMossRock1 != null) { srcPf = phMossRock1; scaleMul = 0.80f; }
+                }
                 if (srcPf != null)
                 {
                     bGo = Instantiate(srcPf, _worldRoot.transform);
                     bGo.name = $"PH_Boulder_{i}";
                     bGo.transform.position = new Vector3(bx, by - 0.14f, bz);
                     bGo.transform.rotation = Quaternion.Euler((float)rng.NextDouble() * 14f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 14f);
-                    bGo.transform.localScale = Vector3.one * (rad * 0.74f);
+                    bGo.transform.localScale = Vector3.one * (rad * scaleMul);
                     var sc = bGo.AddComponent<SphereCollider>();
                     sc.center = Vector3.up * 0.55f;
                     sc.radius = 1.05f;
@@ -496,26 +537,37 @@ namespace GhillieWars
                     CoverLedges.Add(new CoverLedge { position = new Vector3(bx, by + rad * 0.9f, bz), normal = Vector3.up, width = rad * 1.5f, topY = by + rad * 0.9f });
             }
 
-            // 2. Hand-Crafted Tactical Landmarks + Physical 3D Wind Indicator Flags per Master Map
+            // 2. Hand-Crafted AAA Timber Landmarks + Photogrammetry Cliffs & Tactical Field Camp Props!
             switch (map.id)
             {
                 case "dense_forest":
-                    BuildWatchtower(new Vector3(68f, SampleHeight(68f, -52f), -52f), woodMat, false, snowRockMat);
-                    BuildWoodenCabin(new Vector3(-34f, SampleHeight(-34f, -44f), -44f), woodMat, rockMat, 1.08f, false, snowRockMat);
+                    BuildWatchtower(new Vector3(68f, SampleHeight(68f, -52f), -52f), logBarkMat, woodMat, false, snowRockMat);
+                    BuildWoodenCabin(new Vector3(-34f, SampleHeight(-34f, -44f), -44f), logBarkMat, woodMat, rockMat, 1.08f, false, snowRockMat);
                     BuildWoodenRiverBridge(new Vector3(-18f, map.waterLevel + 0.85f, 0f), woodMat);
                     WindRibbonFlag.Create(_worldRoot.transform, new Vector3(68f + 3.2f, SampleHeight(68f, -52f) + 11.4f, -52f + 3.2f), new Color(0.76f, 0.22f, 0.16f));
                     WindRibbonFlag.Create(_worldRoot.transform, new Vector3(-12f, map.waterLevel + 2.3f, 1.5f), new Color(0.74f, 0.42f, 0.16f));
-                    SpawnPhotogrammetryProp("old_military_crate", new Vector3(-28f, SampleHeight(-28f, -41f), -41f), 28f, 1.35f);
-                    SpawnPhotogrammetryProp("Barrel_01", new Vector3(-26f, SampleHeight(-26f, -39f), -39f), 10f, 1.25f);
-                    SpawnPhotogrammetryProp("old_military_crate", new Vector3(64f, SampleHeight(64f, -49f), -49f), -18f, 1.3f);
+                    // Dramatic photogrammetry waterfall cliff crags!
+                    SpawnPhotogrammetryProp("rock_face_01", new Vector3(-54f, SampleHeight(-54f, 19f) - 1.2f, 19f), 55f, 2.25f, false);
+                    SpawnPhotogrammetryProp("rock_face_01", new Vector3(-62f, SampleHeight(-62f, 28f) - 1.0f, 28f), 110f, 1.95f, false);
+                    // Recon forward camp props around cabin & watchtower
+                    SpawnPhotogrammetryProp("wooden_military_crate", new Vector3(-28f, SampleHeight(-28f, -41f), -41f), 28f, 1.85f);
+                    SpawnPhotogrammetryProp("ammo_box", new Vector3(-27.2f, SampleHeight(-27.2f, -39.5f), -39.5f), 45f, 2.1f);
+                    SpawnPhotogrammetryProp("stone_fire_pit", new Vector3(-24.5f, SampleHeight(-24.5f, -44f), -44f), 15f, 1.65f, false);
+                    SpawnPhotogrammetryProp("vintage_radio_transceiver", new Vector3(-34f, SampleHeight(-34f, -44f) + 0.56f, -45.5f), 12f, 1.45f, false);
+                    SpawnPhotogrammetryProp("Barrel_01", new Vector3(-26f, SampleHeight(-26f, -38.5f), -38.5f), 10f, 1.25f);
+                    SpawnPhotogrammetryProp("wooden_military_crate", new Vector3(64f, SampleHeight(64f, -49f), -49f), -18f, 1.75f);
+                    SpawnPhotogrammetryProp("ammo_box", new Vector3(65.5f, SampleHeight(65.5f, -48f), -48f), 14f, 2.0f);
                     break;
 
                 case "meadow_countryside":
-                    BuildWoodenCabin(new Vector3(38f, SampleHeight(38f, -32f), -32f), woodMat, rockMat, 1.48f, false, snowRockMat);
+                    BuildWoodenCabin(new Vector3(38f, SampleHeight(38f, -32f), -32f), logBarkMat, woodMat, rockMat, 1.48f, false, snowRockMat);
                     WindRibbonFlag.Create(_worldRoot.transform, new Vector3(38f, SampleHeight(38f, -32f) + 7.2f, -32f + 4.8f), new Color(0.80f, 0.24f, 0.16f));
                     WindRibbonFlag.Create(_worldRoot.transform, new Vector3(-18f, SampleHeight(-18f, -16f) + 1.25f, -16f), new Color(0.82f, 0.62f, 0.18f));
-                    SpawnPhotogrammetryProp("old_military_crate", new Vector3(31f, SampleHeight(31f, -27f), -27f), 22f, 1.38f);
-                    SpawnPhotogrammetryProp("Barrel_01", new Vector3(29f, SampleHeight(29f, -25f), -25f), 0f, 1.28f);
+                    SpawnPhotogrammetryProp("wooden_military_crate", new Vector3(31f, SampleHeight(31f, -27f), -27f), 22f, 1.9f);
+                    SpawnPhotogrammetryProp("ammo_box", new Vector3(30f, SampleHeight(30f, -25.8f), -25.8f), -12f, 2.1f);
+                    SpawnPhotogrammetryProp("wooden_ladder", new Vector3(32.1f, SampleHeight(32.1f, -31.5f), -31.5f), 90f, 2.3f, false);
+                    SpawnPhotogrammetryProp("stone_fire_pit", new Vector3(26f, SampleHeight(26f, -31f), -31f), 40f, 1.65f, false);
+                    SpawnPhotogrammetryProp("Barrel_01", new Vector3(29f, SampleHeight(29f, -24.5f), -24.5f), 0f, 1.28f);
                     SpawnPhotogrammetryProp("old_military_crate", new Vector3(-62f, SampleHeight(-62f, 32f), 32f), -45f, 1.32f);
                     BuildStoneWall(new Vector3(-68f, 0f, 36f), 28f, 22f, rockMat);
                     BuildStoneWall(new Vector3(54f, 0f, 62f), 24f, -35f, rockMat);
@@ -524,13 +576,19 @@ namespace GhillieWars
                     break;
 
                 case "snow_mountain":
-                    BuildWoodenCabin(new Vector3(-38f, SampleHeight(-38f, 54f), 54f), woodMat, rockMat, 1.32f, true, snowRockMat);
-                    BuildWatchtower(new Vector3(52f, SampleHeight(52f, -48f), -48f), woodMat, true, snowRockMat);
+                    BuildWoodenCabin(new Vector3(-38f, SampleHeight(-38f, 54f), 54f), logBarkMat, woodMat, rockMat, 1.32f, true, snowRockMat);
+                    BuildWatchtower(new Vector3(52f, SampleHeight(52f, -48f), -48f), logBarkMat, woodMat, true, snowRockMat);
                     WindRibbonFlag.Create(_worldRoot.transform, new Vector3(52f + 3.2f, SampleHeight(52f, -48f) + 11.4f, -48f + 3.2f), new Color(0.86f, 0.20f, 0.14f));
                     WindRibbonFlag.Create(_worldRoot.transform, new Vector3(-38f, SampleHeight(-38f, 54f) + 6.4f, 54f + 4.2f), new Color(0.86f, 0.20f, 0.14f));
-                    SpawnPhotogrammetryProp("old_military_crate", new Vector3(-32f, SampleHeight(-32f, 50f), 50f), 34f, 1.35f);
-                    SpawnPhotogrammetryProp("Barrel_01", new Vector3(-30f, SampleHeight(-30f, 52f), 52f), 0f, 1.25f);
-                    SpawnPhotogrammetryProp("old_military_crate", new Vector3(48f, SampleHeight(48f, -44f), -44f), -26f, 1.32f);
+                    // Dramatic alpine granite cliff outcrops!
+                    SpawnPhotogrammetryProp("rock_face_01", new Vector3(72f, SampleHeight(72f, -64f) - 1.5f, -64f), 145f, 2.5f, false);
+                    SpawnPhotogrammetryProp("rock_face_01", new Vector3(-48f, SampleHeight(-48f, -22f) - 1.2f, -22f), 25f, 2.15f, false);
+                    SpawnPhotogrammetryProp("wooden_military_crate", new Vector3(-32f, SampleHeight(-32f, 50f), 50f), 34f, 1.85f);
+                    SpawnPhotogrammetryProp("ammo_box", new Vector3(-31f, SampleHeight(-31f, 51.5f), 51.5f), -18f, 2.1f);
+                    SpawnPhotogrammetryProp("stone_fire_pit", new Vector3(-30f, SampleHeight(-30f, 56f), 56f), 0f, 1.7f, false);
+                    SpawnPhotogrammetryProp("vintage_radio_transceiver", new Vector3(-38f, SampleHeight(-38f, 54f) + 0.68f, 52.5f), 180f, 1.5f, false);
+                    SpawnPhotogrammetryProp("Barrel_01", new Vector3(-29.5f, SampleHeight(-29.5f, 52.5f), 52.5f), 0f, 1.25f);
+                    SpawnPhotogrammetryProp("wooden_military_crate", new Vector3(48f, SampleHeight(48f, -44f), -44f), -26f, 1.8f);
                     break;
             }
         }
@@ -592,56 +650,132 @@ namespace GhillieWars
             }
         }
 
-        private void BuildWatchtower(Vector3 pos, Material woodMat, bool snowRoof, Material snowMat)
+        private void BuildWatchtower(Vector3 pos, Material logMat, Material plankMat, bool snowRoof, Material snowMat)
         {
             var root = new GameObject("Watchtower");
             root.transform.SetParent(_worldRoot.transform);
             root.transform.position = pos;
 
-            float h = 8.4f, w = 3.2f;
-            Vector3[] corners = { new Vector3(-w, 0, -w), new Vector3(w, 0, -w), new Vector3(-w, 0, w), new Vector3(w, 0, w) };
-            foreach (var c in corners)
-                MakeBox(root.transform, c + Vector3.up * (h * 0.5f), new Vector3(0.32f, h, 0.32f), woodMat);
+            float h = 8.4f, w = 3.0f;
+            var towerPf = GameConfig.LoadModelPrefab("Buildings/Watchtower_Ranger_AAA");
+            if (towerPf != null)
+            {
+                var inst = Instantiate(towerPf, root.transform);
+                inst.name = "AAA_RangerWatchtower";
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                inst.transform.localScale = Vector3.one;
+                ApplyBuildingMaterials(inst, logMat, plankMat, snowMat);
 
-            MakeBox(root.transform, new Vector3(0f, h, 0f), new Vector3(w * 2.25f, 0.28f, w * 2.25f), woodMat);
-            MakeBox(root.transform, new Vector3(0f, h + 1.0f, w * 1.05f), new Vector3(w * 2.1f, 0.95f, 0.16f), woodMat);
-            MakeBox(root.transform, new Vector3(0f, h + 1.0f, -w * 1.05f), new Vector3(w * 2.1f, 0.95f, 0.16f), woodMat);
-            MakeBox(root.transform, new Vector3(w * 1.05f, h + 1.0f, 0f), new Vector3(0.16f, 0.95f, w * 2.1f), woodMat);
-            MakeBox(root.transform, new Vector3(-w * 1.05f, h + 1.0f, 0f), new Vector3(0.16f, 0.95f, w * 2.1f), woodMat);
-            MakeBox(root.transform, new Vector3(0f, h + 3.1f, 0f), new Vector3(w * 2.4f, 0.22f, w * 2.4f), woodMat);
-            if (snowRoof) MakeBox(root.transform, new Vector3(0f, h + 3.30f, 0f), new Vector3(w * 2.35f, 0.24f, w * 2.35f), snowMat, false);
-
-            for (int r = 0; r < 16; r++)
-                MakeBox(root.transform, new Vector3(0f, 0.5f + r * 0.52f, w * 1.15f), new Vector3(0.85f, 0.08f, 0.08f), woodMat, false);
+                // Clean invisible physics colliders (4 posts, walkable deck, penetrable timber guardrails)
+                Vector3[] corners = { new Vector3(-w, 0, -w), new Vector3(w, 0, -w), new Vector3(-w, 0, w), new Vector3(w, 0, w) };
+                foreach (var c in corners) MakeInvisibleCollider(root.transform, c + Vector3.up * (h * 0.5f), new Vector3(0.40f, h, 0.40f), true);
+                MakeInvisibleCollider(root.transform, new Vector3(0f, h, 0f), new Vector3(w * 2.35f, 0.26f, w * 2.35f), true);
+                MakeInvisibleCollider(root.transform, new Vector3(0f, h + 0.72f, w * 1.05f), new Vector3(w * 2.15f, 0.85f, 0.22f), true);
+                MakeInvisibleCollider(root.transform, new Vector3(0f, h + 0.72f, -w * 1.05f), new Vector3(w * 2.15f, 0.85f, 0.22f), true);
+                MakeInvisibleCollider(root.transform, new Vector3(w * 1.05f, h + 0.72f, 0f), new Vector3(0.22f, 0.85f, w * 2.15f), true);
+                MakeInvisibleCollider(root.transform, new Vector3(-w * 1.05f, h + 0.72f, 0f), new Vector3(0.22f, 0.85f, w * 2.15f), true);
+                if (snowRoof)
+                {
+                    var s1 = MakeBox(root.transform, new Vector3(-1.85f, h + 3.58f, 0f), new Vector3(4.3f, 0.16f, w * 2.48f), snowMat, false);
+                    s1.transform.localRotation = Quaternion.Euler(0, 0, 22f);
+                    var s2 = MakeBox(root.transform, new Vector3(1.85f, h + 3.58f, 0f), new Vector3(4.3f, 0.16f, w * 2.48f), snowMat, false);
+                    s2.transform.localRotation = Quaternion.Euler(0, 0, -22f);
+                }
+            }
+            else
+            {
+                Vector3[] corners = { new Vector3(-w, 0, -w), new Vector3(w, 0, -w), new Vector3(-w, 0, w), new Vector3(w, 0, w) };
+                foreach (var c in corners) MakeBox(root.transform, c + Vector3.up * (h * 0.5f), new Vector3(0.32f, h, 0.32f), logMat);
+                MakeBox(root.transform, new Vector3(0f, h, 0f), new Vector3(w * 2.25f, 0.28f, w * 2.25f), plankMat);
+                MakeBox(root.transform, new Vector3(0f, h + 3.1f, 0f), new Vector3(w * 2.4f, 0.22f, w * 2.4f), plankMat);
+            }
 
             Ladders.Add(new LadderVolume { bottom = pos + new Vector3(0f, 0f, w * 1.25f), height = h + 0.6f, facingNormal = Vector3.forward });
-            CoverLedges.Add(new CoverLedge { position = pos + new Vector3(0f, h + 1.45f, 0f), normal = Vector3.up, width = w * 2f, topY = pos.y + h + 1.45f });
+            CoverLedges.Add(new CoverLedge { position = pos + new Vector3(0f, h + 1.15f, 0f), normal = Vector3.up, width = w * 2f, topY = pos.y + h + 1.15f });
         }
 
-        private void BuildWoodenCabin(Vector3 pos, Material woodMat, Material stoneMat, float scale, bool snowRoof, Material snowMat)
+        private void BuildWoodenCabin(Vector3 pos, Material logMat, Material plankMat, Material stoneMat, float scale, bool snowRoof, Material snowMat)
         {
             var root = new GameObject("Cabin");
             root.transform.SetParent(_worldRoot.transform);
             root.transform.position = pos;
-            float sx = 7.5f * scale, sz = 6.2f * scale, h = 3.6f * scale;
-            MakeBox(root.transform, new Vector3(0, 0.25f, 0), new Vector3(sx + 0.5f, 0.5f, sz + 0.5f), stoneMat);
-            // Four walls with doorway & sniper firing windows
-            MakeBox(root.transform, new Vector3(-sx * 0.5f, h * 0.5f, 0), new Vector3(0.32f, h, sz), woodMat);
-            MakeBox(root.transform, new Vector3(sx * 0.5f, h * 0.5f, 0), new Vector3(0.32f, h, sz), woodMat);
-            MakeBox(root.transform, new Vector3(0, h * 0.5f, -sz * 0.5f), new Vector3(sx, h, 0.32f), woodMat);
-            MakeBox(root.transform, new Vector3(-sx * 0.32f, h * 0.5f, sz * 0.5f), new Vector3(sx * 0.36f, h, 0.32f), woodMat);
-            MakeBox(root.transform, new Vector3(sx * 0.32f, h * 0.5f, sz * 0.5f), new Vector3(sx * 0.36f, h, 0.32f), woodMat);
-            // Pitched roof planes (+ optional alpine snow drift!)
-            var r1 = MakeBox(root.transform, new Vector3(-sx * 0.26f, h + 1.1f, 0), new Vector3(sx * 0.65f, 0.22f, sz + 0.8f), woodMat);
-            r1.transform.localRotation = Quaternion.Euler(0, 0, 26f);
-            var r2 = MakeBox(root.transform, new Vector3(sx * 0.26f, h + 1.1f, 0), new Vector3(sx * 0.65f, 0.22f, sz + 0.8f), woodMat);
-            r2.transform.localRotation = Quaternion.Euler(0, 0, -26f);
-            if (snowRoof)
+            root.transform.localScale = Vector3.one * scale;
+
+            float sx = 7.4f, sz = 6.2f, h = 3.4f;
+            var cabinPf = GameConfig.LoadModelPrefab("Buildings/Cabin_Timber_AAA");
+            if (cabinPf != null)
             {
-                var s1 = MakeBox(root.transform, new Vector3(-sx * 0.26f, h + 1.26f, 0), new Vector3(sx * 0.64f, 0.18f, sz + 0.72f), snowMat, false);
-                s1.transform.localRotation = Quaternion.Euler(0, 0, 26f);
-                var s2 = MakeBox(root.transform, new Vector3(sx * 0.26f, h + 1.26f, 0), new Vector3(sx * 0.64f, 0.18f, sz + 0.72f), snowMat, false);
-                s2.transform.localRotation = Quaternion.Euler(0, 0, -26f);
+                var inst = Instantiate(cabinPf, root.transform);
+                inst.name = "AAA_LogCabin";
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                inst.transform.localScale = Vector3.one;
+                ApplyBuildingMaterials(inst, logMat, plankMat, stoneMat);
+
+                // Enterable cabin colliders (open doorway on +Z, open sniper firing windows on +/-X, penetrable timber walls!)
+                MakeInvisibleCollider(root.transform, new Vector3(0f, 0.24f, 0f), new Vector3(sx + 0.6f, 0.52f, sz + 0.6f), false);
+                MakeInvisibleCollider(root.transform, new Vector3(0f, h * 0.52f, -sz * 0.5f), new Vector3(sx + 0.4f, h, 0.34f), true);
+                // Front wall piers around central doorway
+                MakeInvisibleCollider(root.transform, new Vector3(-sx * 0.33f, h * 0.52f, sz * 0.5f), new Vector3(sx * 0.40f, h, 0.34f), true);
+                MakeInvisibleCollider(root.transform, new Vector3(sx * 0.33f, h * 0.52f, sz * 0.5f), new Vector3(sx * 0.40f, h, 0.34f), true);
+                // Side walls split below & above sniper window sill so players can fire cleanly out of windows!
+                foreach (float sideX in new[] { -sx * 0.5f, sx * 0.5f })
+                {
+                    MakeInvisibleCollider(root.transform, new Vector3(sideX, 0.92f, 0f), new Vector3(0.34f, 1.12f, sz), true);
+                    MakeInvisibleCollider(root.transform, new Vector3(sideX, 3.05f, 0f), new Vector3(0.34f, 0.90f, sz), true);
+                    MakeInvisibleCollider(root.transform, new Vector3(sideX, 2.04f, -sz * 0.32f), new Vector3(0.34f, 1.15f, sz * 0.38f), true);
+                    MakeInvisibleCollider(root.transform, new Vector3(sideX, 2.04f,  sz * 0.32f), new Vector3(0.34f, 1.15f, sz * 0.38f), true);
+                    CoverLedges.Add(new CoverLedge { position = pos + new Vector3(sideX * scale, 1.54f * scale, 0f), normal = Vector3.up, width = 1.5f * scale, topY = pos.y + 1.54f * scale });
+                }
+                if (snowRoof)
+                {
+                    var s1 = MakeBox(root.transform, new Vector3(-sx * 0.27f, h + 1.02f, 0f), new Vector3(sx * 0.66f, 0.16f, sz + 1.3f), snowMat, false);
+                    s1.transform.localRotation = Quaternion.Euler(0, 0, 28f);
+                    var s2 = MakeBox(root.transform, new Vector3( sx * 0.27f, h + 1.02f, 0f), new Vector3(sx * 0.66f, 0.16f, sz + 1.3f), snowMat, false);
+                    s2.transform.localRotation = Quaternion.Euler(0, 0, -28f);
+                }
+            }
+            else
+            {
+                MakeBox(root.transform, new Vector3(0, 0.25f, 0), new Vector3(sx + 0.5f, 0.5f, sz + 0.5f), stoneMat);
+                MakeBox(root.transform, new Vector3(-sx * 0.5f, h * 0.5f, 0), new Vector3(0.32f, h, sz), logMat);
+                MakeBox(root.transform, new Vector3(sx * 0.5f, h * 0.5f, 0), new Vector3(0.32f, h, sz), logMat);
+                MakeBox(root.transform, new Vector3(0, h * 0.5f, -sz * 0.5f), new Vector3(sx, h, 0.32f), logMat);
+                MakeBox(root.transform, new Vector3(-sx * 0.32f, h * 0.5f, sz * 0.5f), new Vector3(sx * 0.36f, h, 0.32f), logMat);
+                MakeBox(root.transform, new Vector3(sx * 0.32f, h * 0.5f, sz * 0.5f), new Vector3(sx * 0.36f, h, 0.32f), logMat);
+            }
+        }
+
+        private static void ApplyBuildingMaterials(GameObject inst, Material logMat, Material plankMat, Material stoneMat)
+        {
+            foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var src = r.sharedMaterials;
+                var mapped = new Material[src.Length];
+                for (int i = 0; i < src.Length; i++)
+                {
+                    string n = src[i] != null ? src[i].name : "";
+                    if (n.Contains("Stone")) mapped[i] = stoneMat;
+                    else if (n.Contains("Plank")) mapped[i] = plankMat;
+                    else mapped[i] = logMat;
+                }
+                r.sharedMaterials = mapped;
+            }
+        }
+
+        private void MakeInvisibleCollider(Transform parent, Vector3 localPos, Vector3 size, bool penetrableWood)
+        {
+            var go = new GameObject("Collider");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            var bc = go.AddComponent<BoxCollider>();
+            bc.size = size;
+            if (penetrableWood)
+            {
+                var pen = go.AddComponent<PenetrableCover>();
+                pen.materialType = "wood";
+                pen.thicknessMeters = Mathf.Min(size.x, Mathf.Min(size.y, size.z));
             }
         }
 
@@ -662,7 +796,7 @@ namespace GhillieWars
             }
         }
 
-        private void SpawnPhotogrammetryProp(string id, Vector3 pos, float yawDeg, float scale)
+        private void SpawnPhotogrammetryProp(string id, Vector3 pos, float yawDeg, float scale, bool addCoverCollider = true)
         {
             var pf = GameConfig.LoadPhotogrammetryPrefab(id);
             if (pf == null) return;
@@ -671,10 +805,13 @@ namespace GhillieWars
             go.transform.position = pos;
             go.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
             go.transform.localScale = Vector3.one * scale;
-            var bc = go.AddComponent<BoxCollider>();
-            bc.center = Vector3.up * 0.55f;
-            bc.size = new Vector3(1.4f, 1.1f, 0.9f);
-            CoverLedges.Add(new CoverLedge { position = pos + Vector3.up * (0.95f * scale), normal = Vector3.up, width = 2.0f * scale, topY = pos.y + 0.95f * scale });
+            if (addCoverCollider)
+            {
+                var bc = go.AddComponent<BoxCollider>();
+                bc.center = Vector3.up * 0.35f;
+                bc.size = new Vector3(0.95f, 0.72f, 0.65f);
+                CoverLedges.Add(new CoverLedge { position = pos + Vector3.up * (0.72f * scale), normal = Vector3.up, width = 1.6f * scale, topY = pos.y + 0.72f * scale });
+            }
         }
 
         private GameObject MakeBox(Transform parent, Vector3 localPos, Vector3 size, Material mat, bool solid = true)

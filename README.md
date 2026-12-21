@@ -4,30 +4,33 @@ A playable 3D tactical sniper hunt replica inspired by **Ghillie Wars** on Steam
 
 > *"Equip the environment. Hold still. Take the shot."*
 
-## Native Unity 6 HDRP Showcase — 3 Hand-Crafted Maps & Realistic Military Sniper Rifles (`78 FPS` Steady · RTX 3060 Ti · 0 Shader Errors)
+## Native Unity 6 HDRP Showcase — Complete 3D Realism Overhaul (Blender 4.2 + CC0 Photogrammetry · RTX 3060 Ti · 0 Shader Errors)
 
-| Map 1: Dense Forest — Sculpted M24 SWS, 1P Gloved Hands & God Rays | Map 2: Meadow & Countryside — Hedgerows, Barn & Walnut VZ54 |
+| Map 1: Dense Forest — Blender M24 SWS, Alpine Firs & Morning Valley Mist | Map 2: Meadow & Countryside — Wildflowers, Woodland Oaks, Barn & Walnut VZ54 |
 | :---: | :---: |
 | ![Dense Forest & M24 SWS](assets/screenshots/unity/01_dense_forest_rifle.png) | ![Meadow Countryside & VZ54](assets/screenshots/unity/02_meadow_countryside_hedgerows.png) |
 
-| Map 3: Snow Forest & Mountain — Machined FFP Mil-Dot Scope & LRF | Prone Woodland Ghillie Concealment (River Valley & Flattened Grass) |
+| Map 3: Snow Forest & Mountain — 4-Layer Alpine Sniper in 8× FFP Scope + DOPE Card | Prone 4-Layer Woodland Ghillie Concealment & Tripwire Alarm Flare |
 | :---: | :---: |
 | ![Snow Mountain FFP Scope](assets/screenshots/unity/03_snow_mountain_scope.png) | ![Dense Forest Prone Ghillie](assets/screenshots/unity/04_dense_forest_prone_ghillie.png) |
 
-| Outdoor HDRP DoF-Bokeh Customize Studio (Sculpted Ripstop BDU & M24) | Clean 3-Map Tactical Main Menu & 5P Lobby |
+| Close-Up: Open-Hood 4-Layer 3D Ghillie Operator, Goggles, MOLLE Rig & M24 SWS | Close-Up: Notched-Log Timber Cabin, Photogrammetry Crates, Fire Pit & Forest Ridge |
 | :---: | :---: |
-| ![Customize Studio](assets/screenshots/unity/05_customize_studio_ghillie.png) | ![3-Map Main Menu](assets/screenshots/unity/06_main_menu_3maps.png) |
+| ![Customize Studio](assets/screenshots/unity/05_customize_studio_ghillie.png) | ![Close-Up Cabin & Camp Props](assets/screenshots/unity/07_closeup_cabin_forest.png) |
 
-### Major Overhaul Highlights (`unity-game/` — Windows DX12 & Linux Omarchy Vulkan)
+| Clean 3-Map Tactical Main Menu over Live HDRP Forest Valley |
+| :---: |
+| ![3-Map Main Menu](assets/screenshots/unity/06_main_menu_3maps.png) |
+
+### Major Overhaul Highlights (`unity-game/` — Windows DX12 `524 MB` & Linux Omarchy Vulkan `503 MB`)
+- **Complete 3D Realism Pipeline (Blender 4.2 LTS + CC0 Poly Haven Photogrammetry):**
+  - **4-Layer Modular 3D Ghillie Suit & Anatomical Operator (`GhillieCharacterRig.cs` + 7 Blender FBXs):** Matte balaclava, reflective ballistic goggles, open-front draped scout hood, MOLLE plate carrier with 3× 7.62 mag pouches, PRC-152 field radio, war-belt, recon backpack, knee/elbow pads, laced Vibram combat boots, **3D diamond camo rope netting** (`ghillie_burlap`), **340+ individually sculpted curved 3D Hessian burlap jute strips** (`ghillie_hessian`) + tied wooden twigs (`pine_bark_real`), and dynamic wind-animated foliage clusters with rain wetness & field mud wear across all 5 independent camo zones.
+  - **High-Poly Hard-Surface Military Sniper Rifles (`SniperRifleRig.cs` + 4 Blender FBXs):** Boolean-recessed ejection ports, stainless bolt bodies, 14-slot beveled MIL-STD-1913 Picatinny rails, 6-flute match barrels, Nightforce/Leupold scopes with throw levers & 4-screw ring mounts, and articulated `Part_BoltHandle`, `Part_Magazine`, `Part_Suppressor`, `Part_MuzzleBrake` & `Part_Bipod` for **M24 SWS**, **M40A3**, oiled **CC0 Walnut VZ54** & **VSS Vintorez**, paired with **1P gloved sniper hands**, 4-stage bolt cycling, spinning **7.62×51mm brass ejection**, and **Machined FFP Christmas-Tree Scope Optics**.
+  - **Photogrammetry-Textured Forest & Architecture (`TerrainWorldBuilder.cs`, `EcologicalFoliageSystem.cs`):** 5 Blender-sculpted game-ready trees (`Tree_AlpineFir_A/B/C`, `Tree_WoodlandOak_A/B`) mapped to real photographed CC0 Poly Haven `fir_tree_01_twig` & `tree_small_02_leaves` canopies alongside gnarled photogrammetry `island_tree_01`, GPU-instanced photogrammetry ferns (`fern_02`), shrubs (`shrub_02`, `wild_rooibos_bush`, `pine_sapling_small`), exposed `pine_roots`, `rock_face_01` cliffs, mossy boulders, notched-log `Cabin_Timber_AAA` & X-braced `Watchtower_Ranger_AAA` on leveled terrain pads, and scanned field camp props (`wooden_military_crate`, `ammo_box`, `stone_fire_pit`, `vintage_radio_transceiver`, `wooden_ladder`).
 - **Focused on 3 Hand-Crafted Master Maps (Zero Filler Maps):**
-  1. **`Dense Forest`**: Winding river ravine, waterfall cliff & mist cove, curving forest footpaths, wooden river footbridge, mossy photogrammetry boulders, fallen logs/stumps, dense brambles & ferns, log cabin & ranger watchtower.
-  2. **`Meadow & Countryside`**: Rolling wildflower pasture hills, **5 dense multi-row natural hedgerows (heggen)** with crawl-through ambush gaps & split-rail fences, weathered dry-stone farm walls, muddy farm track, hillside woodland copses & abandoned timber barn.
-  3. **`Snow Forest & Mountain`**: Towering alpine granite ridges, wind-carved snowdrifts, frosted evergreens, snow-capped boulders, 60s visible snow tracks, alpine lodge & high-altitude watchtower.
-- **Realistic Military Sniper Rifles (`WeaponMeshFactory.cs`, `SniperRifleRig.cs` — Zero Toy/Cube Guns):**
-  - Sculpted lofted chassis/wood stocks (**M24 SWS**, **M40A3**, oiled **CC0 Poly Haven Walnut VZ54**, **VSS Vintorez**), fluted free-floating heavy barrels, MIL-STD-1913 Picatinny rails, machined receivers, ribbed magazines, stepped elevation/windage/parallax turrets, Harris-style notched bipods, and worn parkerized gunmetal/polymer/leather PBR textures.
-  - **1P Gloved Sniper Hands** cradling the forend and cycling the 4-stage bolt handle (ejecting spinning **7.62×51mm brass casings** with ground `brass_clink` audio!) + animated magazine swaps (`mag_out` / `mag_in` / `bolt_open` / `bolt_close`) and unique acoustic reports per rifle (`rifle_shot`, `m40_shot`, `vz54_shot`, `rifle_suppressed`).
-  - **Machined FFP Christmas-Tree Scope Optics (`scope_optic_glass.png`)**: Smooth ADS eye-relief lift transition, dynamic eye-relief parallax shadow shift, etched windage/drop holdover tree, ruby center micro-dot, and integrated high-contrast Laser Rangefinder (`LRF`).
-- **Cohesive Realistic Character Rig (`GhillieCharacterRig.cs`):** Sculpted creased ripstop BDU cloth limbs/torso, draped sniper hood cowl, chest rig with magazine pouches, leather knee pads & combat boots underneath dense 5-zone ghillie layers.
+  1. **`Dense Forest`**: Deep fallen-leaf woodland floor (`forest_leaves_floor`), winding river ravine with HDRP `LocalVolumetricFog` valley mist, waterfall cliff crags, curving ranger trail, wooden river bridge, log cabin camp & ranger watchtower.
+  2. **`Meadow & Countryside`**: Rolling wildflower pasture hills, **5 dense multi-row natural hedgerows (heggen)** with crawl-through ambush gaps & split-rail fences, weathered dry-stone farm walls, muddy farm track, spreading oak copses & abandoned timber barn.
+  3. **`Snow Forest & Mountain`**: Towering alpine granite ridges & `rock_face_01` crags, wind-carved snowdrifts, frost-tinted alpine firs, snow-capped boulders, 60s visible snow tracks, alpine lodge & high-altitude watchtower.
 - **Windows x64 (DX12 / Vulkan) + Linux Omarchy x86_64 (Native Vulkan):** Native binaries (`unity-game/Builds/Windows/GhillieWars.exe` and `unity-game/Builds/Linux/GhillieWars.x86_64`) with dedicated launchers (`play-unity.bat`, `play-unity-5p.bat`, `play-linux-omarchy.sh`, `play-linux-omarchy-5p.sh`) and [docs/LINUX_OMARCHY_GUIDE.md](docs/LINUX_OMARCHY_GUIDE.md).
 - **Hardened Authoritative 5-Player Server (`server/multiplayerServer.mjs`):** Cross-play between Windows, Omarchy Linux, and browser clients with RTT lag-compensated hit validation, 3-map post-round voting (`dense_forest`, `meadow_countryside`, `snow_mountain`), anti-speedhack clamping, token-bucket rate limiting, payload caps, XSS sanitization, room codes, server browser, and reconnect tokens.
 - **ACE3-Style Sniper Fieldcraft, Physiology & Dynamic Atmosphere ([docs/IMPROVEMENT_LOG.md](docs/IMPROVEMENT_LOG.md)):**

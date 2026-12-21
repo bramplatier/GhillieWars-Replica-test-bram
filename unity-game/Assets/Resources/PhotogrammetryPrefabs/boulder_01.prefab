@@ -51,11 +51,11 @@ PrefabInstance:
     - target: {fileID: -3585279888595932971, guid: a2f293163a7720e4a915246b9a655a19, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: 336fe68a2ba63a34f8bae99d666c2038, type: 2}
+      objectReference: {fileID: 2100000, guid: 247fb82b8f4bd354a8c4312deb0fad68, type: 2}
     - target: {fileID: 47684964097572985, guid: a2f293163a7720e4a915246b9a655a19, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: 336fe68a2ba63a34f8bae99d666c2038, type: 2}
+      objectReference: {fileID: 2100000, guid: 247fb82b8f4bd354a8c4312deb0fad68, type: 2}
     - target: {fileID: 919132149155446097, guid: a2f293163a7720e4a915246b9a655a19, type: 3}
       propertyPath: m_Name
       value: boulder_01
@@ -63,11 +63,11 @@ PrefabInstance:
     - target: {fileID: 3010171632235936742, guid: a2f293163a7720e4a915246b9a655a19, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: 336fe68a2ba63a34f8bae99d666c2038, type: 2}
+      objectReference: {fileID: 2100000, guid: 247fb82b8f4bd354a8c4312deb0fad68, type: 2}
     - target: {fileID: 8021772003680530076, guid: a2f293163a7720e4a915246b9a655a19, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: 336fe68a2ba63a34f8bae99d666c2038, type: 2}
+      objectReference: {fileID: 2100000, guid: 247fb82b8f4bd354a8c4312deb0fad68, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []

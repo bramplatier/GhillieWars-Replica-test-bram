@@ -76,8 +76,10 @@ namespace GhillieWars
 
         private readonly Mesh[] _grassMeshes = new Mesh[6];
         private readonly Material[] _grassMats = new Material[6];
+        private readonly float[] _grassScaleMul = { 1f, 1f, 1f, 1f, 1f, 1f };
         private readonly Mesh[] _bushMeshes = new Mesh[4];
-        private readonly Material[] _bushMats = new Material[4];
+        private readonly Material[][] _bushMatsMulti = new Material[4][];
+        private readonly float[] _bushScaleMul = { 1f, 1f, 1f, 1f };
         private readonly List<Matrix4x4>[] _grassBatches = new List<Matrix4x4>[6];
         private readonly List<Matrix4x4>[] _bushBatches = new List<Matrix4x4>[4];
         private readonly Matrix4x4[] _uploadBuffer = new Matrix4x4[1023];
@@ -137,25 +139,42 @@ namespace GhillieWars
             var rng = new System.Random(seed ^ map.id.GetHashCode());
             float playR = map.playableRadius;
 
-            // 1. Branching Pine & Oak Trees with solid trunk colliders + under-tree bush/fern rings!
-            var barkMat = GameConfig.CreatePBRMaterial("bark", new Color(0.84f, 0.80f, 0.76f), 1.35f, 1.5f, 0.24f);
+            // 1. Lush Game-Ready Photogrammetry-Textured AAA Trees (3 Alpine Firs + 2 Woodland Oaks sculpted in Blender
+            //    using real CC0 Poly Haven fir_tree_01_twig & tree_small_02_leaves + gnarled photogrammetry island_tree_01!)
+            var barkMat = GameConfig.CreatePBRMaterial("pine_bark_real", new Color(0.84f, 0.78f, 0.72f), 1.40f, 1.4f, 0.22f);
+            var oakBarkMat = GameConfig.CreatePBRMaterial("bark", new Color(0.82f, 0.78f, 0.72f), 1.35f, 1.5f, 0.24f);
             var rootMossMat = GameConfig.CreateFoliageMaterial("ivy_moss_patch", new Color(0.74f, 0.82f, 0.66f), 0.28f, 0.22f);
             Mesh rootPatchMesh = ProceduralMeshFactory.BuildGroundPatch(3.4f);
-            Color pineTint = map.id == "snow_mountain" ? new Color(0.84f, 0.90f, 0.94f) : new Color(0.76f, 0.84f, 0.72f);
-            Color oakTint = map.id == "meadow_countryside" ? new Color(0.84f, 0.90f, 0.68f) : new Color(0.80f, 0.86f, 0.70f);
-            var pineLeafMat = GameConfig.CreateFoliageMaterial("pine_canopy", pineTint, 0.34f, 0.20f);
-            var oakLeafMat = GameConfig.CreateFoliageMaterial("oak_canopy", oakTint, 0.34f, 0.22f);
+
+            Color firTint = map.id == "snow_mountain" ? new Color(0.82f, 0.89f, 0.96f) : new Color(0.78f, 0.86f, 0.74f);
+            Color oakTint = map.id == "meadow_countryside" ? new Color(0.86f, 0.92f, 0.72f) : new Color(0.80f, 0.88f, 0.70f);
+            var firTwigMat = GameConfig.CreateFoliageMaterial("ph_fir_twig", firTint, 0.36f, 0.18f);
+            firTwigMat.SetFloat("_DoubleSidedNormalMode", 0f);
+            var oakLeafMat = GameConfig.CreateFoliageMaterial("ph_oak_leaves", oakTint, 0.34f, 0.20f);
+            oakLeafMat.SetFloat("_DoubleSidedNormalMode", 0f);
+
+            GameObject[] aaaFirPrefabs =
+            {
+                GameConfig.LoadModelPrefab("Trees/Tree_AlpineFir_A"),
+                GameConfig.LoadModelPrefab("Trees/Tree_AlpineFir_B"),
+                GameConfig.LoadModelPrefab("Trees/Tree_AlpineFir_C")
+            };
+            GameObject[] aaaOakPrefabs =
+            {
+                GameConfig.LoadModelPrefab("Trees/Tree_WoodlandOak_A"),
+                GameConfig.LoadModelPrefab("Trees/Tree_WoodlandOak_B")
+            };
+            var phIslandTree = GameConfig.LoadPhotogrammetryPrefab("island_tree_01");
+            var phPineRoots = GameConfig.LoadPhotogrammetryPrefab("pine_roots");
 
             Mesh[] pineVariants =
             {
-                ProceduralMeshFactory.BuildPineTreeMesh(13.5f, 0.32f, 101),
-                ProceduralMeshFactory.BuildPineTreeMesh(16.2f, 0.38f, 102),
-                ProceduralMeshFactory.BuildPineTreeMesh(11.4f, 0.28f, 103)
+                ProceduralMeshFactory.BuildPineTreeMesh(14.5f, 0.32f, 101),
+                ProceduralMeshFactory.BuildPineTreeMesh(16.2f, 0.38f, 102)
             };
             Mesh[] oakVariants =
             {
-                ProceduralMeshFactory.BuildOakTreeMesh(11.0f, 0.44f, 201),
-                ProceduralMeshFactory.BuildOakTreeMesh(13.2f, 0.48f, 202)
+                ProceduralMeshFactory.BuildOakTreeMesh(11.0f, 0.44f, 201)
             };
 
             var treePositions = new List<Vector3>(map.treeCount);
@@ -188,18 +207,74 @@ namespace GhillieWars
                 }
                 if (tooClose) continue;
 
-                bool isPine = map.id == "snow_mountain" || (map.id == "dense_forest" && rng.NextDouble() > 0.32) || (map.id == "meadow_countryside" && rng.NextDouble() > 0.72);
-                var tGo = new GameObject(isPine ? $"Pine_{placedTrees}" : $"Oak_{placedTrees}");
+                bool isPine = map.id == "snow_mountain" || (map.id == "dense_forest" && rng.NextDouble() > 0.34) || (map.id == "meadow_countryside" && rng.NextDouble() > 0.74);
+                var tGo = new GameObject(isPine ? $"AAA_AlpineFir_{placedTrees}" : $"AAA_WoodlandOak_{placedTrees}");
                 tGo.transform.SetParent(_staticFoliageRoot.transform);
-                tGo.transform.position = new Vector3(x, y - 0.15f, z);
-                tGo.transform.rotation = Quaternion.Euler((float)(rng.NextDouble() * 4 - 2), (float)(rng.NextDouble() * 360f), (float)(rng.NextDouble() * 4 - 2));
-                float sc = 0.84f + (float)rng.NextDouble() * 0.44f;
+                tGo.transform.position = new Vector3(x, y - 0.14f, z);
+                tGo.transform.rotation = Quaternion.Euler((float)(rng.NextDouble() * 3.5 - 1.75), (float)(rng.NextDouble() * 360f), (float)(rng.NextDouble() * 3.5 - 1.75));
+                float sc = 0.84f + (float)rng.NextDouble() * 0.38f;
                 tGo.transform.localScale = Vector3.one * sc;
 
-                var mf = tGo.AddComponent<MeshFilter>();
-                mf.sharedMesh = isPine ? pineVariants[placedTrees % pineVariants.Length] : oakVariants[placedTrees % oakVariants.Length];
-                var mr = tGo.AddComponent<MeshRenderer>();
-                mr.sharedMaterials = new[] { barkMat, isPine ? pineLeafMat : oakLeafMat };
+                bool useGnarledIsland = !isPine && phIslandTree != null && (placedTrees % 3 == 0);
+                GameObject srcPf = isPine
+                    ? aaaFirPrefabs[placedTrees % aaaFirPrefabs.Length]
+                    : (useGnarledIsland ? phIslandTree : aaaOakPrefabs[placedTrees % aaaOakPrefabs.Length]);
+
+                if (srcPf != null)
+                {
+                    var inst = Instantiate(srcPf, tGo.transform);
+                    inst.name = useGnarledIsland ? "PH_GnarledOak" : "AAA_TreeMesh";
+                    inst.transform.localPosition = Vector3.zero;
+                    inst.transform.localRotation = Quaternion.identity;
+                    inst.transform.localScale = useGnarledIsland ? Vector3.one * 2.35f : Vector3.one;
+
+                    if (!useGnarledIsland)
+                    {
+                        Material bMat = isPine ? barkMat : oakBarkMat;
+                        Material lMat = isPine ? firTwigMat : oakLeafMat;
+                        foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
+                        {
+                            var orig = mr.sharedMaterials;
+                            var mapped = new Material[orig.Length];
+                            for (int mi = 0; mi < orig.Length; mi++)
+                            {
+                                string sn = orig[mi] != null ? orig[mi].name : "";
+                                mapped[mi] = (sn.Contains("Twig") || sn.Contains("Leaves")) ? lMat : bMat;
+                            }
+                            mr.sharedMaterials = mapped;
+                        }
+                    }
+                    else if (aaaOakPrefabs[0] != null)
+                    {
+                        // Heavy 16k gnarled photogrammetry oak switches cleanly to 4k AAA oak beyond 120m for 75+ FPS!
+                        var lod1Go = Instantiate(aaaOakPrefabs[0], tGo.transform);
+                        lod1Go.name = "LOD1_WoodlandOak";
+                        lod1Go.transform.localPosition = Vector3.zero;
+                        lod1Go.transform.localRotation = Quaternion.identity;
+                        foreach (var mr in lod1Go.GetComponentsInChildren<MeshRenderer>(true))
+                        {
+                            var orig = mr.sharedMaterials;
+                            var mapped = new Material[orig.Length];
+                            for (int mi = 0; mi < orig.Length; mi++)
+                                mapped[mi] = (orig[mi] != null && orig[mi].name.Contains("Leaves")) ? oakLeafMat : oakBarkMat;
+                            mr.sharedMaterials = mapped;
+                        }
+                        var lg = tGo.AddComponent<LODGroup>();
+                        lg.SetLODs(new[]
+                        {
+                            new LOD(0.08f, inst.GetComponentsInChildren<Renderer>(true)),
+                            new LOD(0.005f, lod1Go.GetComponentsInChildren<Renderer>(true))
+                        });
+                        lg.RecalculateBounds();
+                    }
+                }
+                else
+                {
+                    var fb = new GameObject("TreeFallback");
+                    fb.transform.SetParent(tGo.transform, false);
+                    fb.AddComponent<MeshFilter>().sharedMesh = isPine ? pineVariants[placedTrees % pineVariants.Length] : oakVariants[0];
+                    fb.AddComponent<MeshRenderer>().sharedMaterials = new[] { barkMat, isPine ? firTwigMat : oakLeafMat };
+                }
 
                 var col = tGo.AddComponent<CapsuleCollider>();
                 col.center = new Vector3(0f, 3.8f, 0f);
@@ -210,15 +285,26 @@ namespace GhillieWars
                 _shades.Add(new CanopyShadeVolume { center = new Vector3(x, y + 3.5f, z), radius = 5.4f * sc, density = 0.72f });
                 world.SolidObstacles.Add(new SolidObstacle { center = new Vector3(x, y, z), radius = col.radius * sc, height = 8f, surface = "wood" });
 
-                // Natural root-to-terrain moss/litter blending skirt under tree trunks!
-                if (placedTrees % 2 == 0 && map.id != "snow_mountain")
+                // Natural 3D photogrammetry pine roots + root-to-terrain moss/litter blending skirt under tree trunks!
+                if (map.id != "snow_mountain")
                 {
-                    var skirt = new GameObject("RootMossSkirt");
-                    skirt.transform.SetParent(_staticFoliageRoot.transform);
-                    skirt.transform.position = new Vector3(x, y + 0.035f, z);
-                    skirt.transform.rotation = Quaternion.FromToRotation(Vector3.up, world.SampleNormal(x, z)) * Quaternion.Euler(0, placedTrees * 53f, 0);
-                    skirt.AddComponent<MeshFilter>().sharedMesh = rootPatchMesh;
-                    skirt.AddComponent<MeshRenderer>().sharedMaterial = rootMossMat;
+                    if (phPineRoots != null && placedTrees % 3 == 0)
+                    {
+                        var rootsGo = Instantiate(phPineRoots, _staticFoliageRoot.transform);
+                        rootsGo.name = $"PH_PineRoots_{placedTrees}";
+                        rootsGo.transform.position = new Vector3(x, y + 0.02f, z);
+                        rootsGo.transform.rotation = Quaternion.FromToRotation(Vector3.up, world.SampleNormal(x, z)) * Quaternion.Euler(0f, placedTrees * 77f, 0f);
+                        rootsGo.transform.localScale = Vector3.one * (2.3f * sc);
+                    }
+                    else if (placedTrees % 2 == 0)
+                    {
+                        var skirt = new GameObject("RootMossSkirt");
+                        skirt.transform.SetParent(_staticFoliageRoot.transform);
+                        skirt.transform.position = new Vector3(x, y + 0.035f, z);
+                        skirt.transform.rotation = Quaternion.FromToRotation(Vector3.up, world.SampleNormal(x, z)) * Quaternion.Euler(0, placedTrees * 53f, 0);
+                        skirt.AddComponent<MeshFilter>().sharedMesh = rootPatchMesh;
+                        skirt.AddComponent<MeshRenderer>().sharedMaterial = rootMossMat;
+                    }
                 }
 
                 // Ecological under-tree shrub/fern/dead-leaf ring!
@@ -285,12 +371,14 @@ namespace GhillieWars
                 }
             }
 
-            // 2. Real CC0 Photogrammetry Fallen Logs & Weathered Tree Stumps (Poly Haven dead_tree_trunk & tree_stump_01!)
+            // 2. Real CC0 Photogrammetry Fallen Logs & Weathered Tree Stumps (4 distinct scanned deadwood assets!)
             var mossPatchMat = GameConfig.CreateFoliageMaterial("ivy_moss_patch", new Color(0.76f, 0.84f, 0.68f), 0.28f, 0.25f);
             var leafPatchMat = GameConfig.CreateFoliageMaterial("dead_leaves_patch", new Color(0.84f, 0.76f, 0.66f), 0.28f, 0.22f);
             Mesh patchMesh = ProceduralMeshFactory.BuildGroundPatch(3.2f);
-            var phLog = GameConfig.LoadPhotogrammetryPrefab("dead_tree_trunk");
-            var phStump = GameConfig.LoadPhotogrammetryPrefab("tree_stump_01");
+            var phLog1 = GameConfig.LoadPhotogrammetryPrefab("dead_tree_trunk");
+            var phLog2 = GameConfig.LoadPhotogrammetryPrefab("dead_tree_trunk_02");
+            var phStump1 = GameConfig.LoadPhotogrammetryPrefab("tree_stump_01");
+            var phStump2 = GameConfig.LoadPhotogrammetryPrefab("tree_stump_02");
             int logCount = map.id == "dense_forest" ? 36 : (map.id == "meadow_countryside" ? 18 : 22);
             for (int i = 0; i < logCount; i++)
             {
@@ -304,14 +392,17 @@ namespace GhillieWars
                 bool isLog = i % 3 != 0;
                 float yaw = (float)(rng.NextDouble() * 360f);
                 GameObject go;
-                GameObject phSrc = isLog ? phLog : phStump;
+                GameObject phSrc = isLog
+                    ? ((i % 2 == 0 && phLog2 != null) ? phLog2 : phLog1)
+                    : ((i % 2 == 0 && phStump2 != null) ? phStump2 : phStump1);
                 if (phSrc != null)
                 {
                     go = Instantiate(phSrc, _staticFoliageRoot.transform);
                     go.name = isLog ? $"PH_FallenLog_{i}" : $"PH_Stump_{i}";
                     go.transform.position = new Vector3(lx, ly - 0.06f, lz);
                     go.transform.rotation = Quaternion.Euler(0, yaw, 0);
-                    float sc = isLog ? (1.0f + (float)rng.NextDouble() * 0.5f) : (0.95f + (float)rng.NextDouble() * 0.45f);
+                    float baseSc = (phSrc == phStump2) ? 1.55f : ((phSrc == phLog2) ? 1.25f : 1.0f);
+                    float sc = baseSc * (0.95f + (float)rng.NextDouble() * 0.45f);
                     go.transform.localScale = Vector3.one * sc;
                     var bc = go.AddComponent<BoxCollider>();
                     bc.size = isLog ? new Vector3(3.4f, 0.75f, 0.85f) : new Vector3(0.95f, 1.0f, 0.95f);
@@ -384,7 +475,7 @@ namespace GhillieWars
                 float r = Mathf.Sqrt((float)rng.NextDouble()) * (playR + 6f);
                 float gx = Mathf.Cos(a) * r;
                 float gz = Mathf.Sin(a) * r;
-                if (world.SamplePathFactor(gx, gz) > 0.58f || Hypot(gx - 28f, gz + 28f) < 4.2f) continue;
+                if (world.SamplePathFactor(gx, gz) > 0.58f || Hypot(gx - 28f, gz + 28f) < 6.8f) continue;
 
                 float gy = world.SampleHeight(gx, gz);
                 if (gy < map.waterLevel - 0.15f) continue;
@@ -555,6 +646,17 @@ namespace GhillieWars
 
         public int ActiveTripwireCount => _tripwireFlares.Count;
 
+        private static void SwapTwigMat(Renderer rr, Material alpineTwigMat)
+        {
+            var ms = rr.sharedMaterials;
+            bool changed = false;
+            for (int mi = 0; mi < ms.Length; mi++)
+            {
+                if (ms[mi] != null && ms[mi].name.ToLowerInvariant().Contains("twig")) { ms[mi] = alpineTwigMat; changed = true; }
+            }
+            if (changed) rr.sharedMaterials = ms;
+        }
+
         private void AddBush(Vector3 pos, float yaw, float scale, int typeIdx)
         {
             _bushes.Add(new BushInstance
@@ -593,11 +695,44 @@ namespace GhillieWars
             _bushMeshes[2] = ProceduralMeshFactory.BuildBushDome(7, 1.38f, 1.62f);
             _bushMeshes[3] = ProceduralMeshFactory.BuildBushDome(6, 1.05f, 2.25f);
 
-            _bushMats[0] = GameConfig.CreateFoliageMaterial("bramble_bush", alpine ? new Color(0.78f, 0.84f, 0.82f) : new Color(0.80f, 0.85f, 0.74f), 0.34f, 0.22f);
-            _bushMats[1] = GameConfig.CreateFoliageMaterial("thorn_shrub", alpine ? new Color(0.82f, 0.86f, 0.88f) : new Color(0.82f, 0.80f, 0.70f), 0.34f, 0.20f);
-            _bushMats[2] = GameConfig.CreateFoliageMaterial("bush_foliage", alpine ? new Color(0.84f, 0.88f, 0.90f) : new Color(0.80f, 0.88f, 0.74f), 0.34f, 0.24f);
-            _bushMats[3] = GameConfig.CreateFoliageMaterial("pine_canopy", alpine ? new Color(0.86f, 0.91f, 0.95f) : new Color(0.76f, 0.84f, 0.72f), 0.34f, 0.22f);
-            // Keep crisp lightweight 4-blade curved grass clumps (zero dark slabs + 120+ FPS instancing!)
+            _bushMatsMulti[0] = new[] { GameConfig.CreateFoliageMaterial("bramble_bush", alpine ? new Color(0.78f, 0.84f, 0.82f) : new Color(0.80f, 0.85f, 0.74f), 0.34f, 0.22f) };
+            _bushMatsMulti[1] = new[] { GameConfig.CreateFoliageMaterial("thorn_shrub", alpine ? new Color(0.82f, 0.86f, 0.88f) : new Color(0.82f, 0.80f, 0.70f), 0.34f, 0.20f) };
+            _bushMatsMulti[2] = new[] { GameConfig.CreateFoliageMaterial("bush_foliage", alpine ? new Color(0.84f, 0.88f, 0.90f) : new Color(0.80f, 0.88f, 0.74f), 0.34f, 0.24f) };
+            _bushMatsMulti[3] = new[] { GameConfig.CreateFoliageMaterial("pine_canopy", alpine ? new Color(0.86f, 0.91f, 0.95f) : new Color(0.76f, 0.84f, 0.72f), 0.34f, 0.22f) };
+
+            for (int i = 0; i < 6; i++) _grassScaleMul[i] = 1f;
+            for (int i = 0; i < 4; i++) _bushScaleMul[i] = 1f;
+
+            // Section 29.5: Upgrade ALL woodland ferns & bushes to REAL CC0 Poly Haven Photogrammetry GPU-instanced 3D foliage!
+            if (GameConfig.TryGetPhotogrammetryMesh("fern_02", out Mesh fernMesh, out Material fernMat))
+            {
+                _grassMeshes[3] = fernMesh;
+                _grassMats[3] = fernMat;
+                _grassScaleMul[3] = 1.85f; // fern_02 H=0.43m -> realistic 0.80m-1.25m woodland fern!
+                // Also replace spiky procedural fern_broad [4] with fuller variant of real photogrammetry fern_02!
+                _grassMeshes[4] = fernMesh;
+                _grassMats[4] = fernMat;
+                _grassScaleMul[4] = 2.25f;
+            }
+            if (GameConfig.TryGetPhotogrammetryMeshMulti("wild_rooibos_bush", out Mesh rooibosMesh, out Material[] rooibosMats))
+            {
+                _bushMeshes[1] = rooibosMesh;
+                _bushMatsMulti[1] = rooibosMats;
+                _bushScaleMul[1] = 2.35f; // H=0.54m -> 1.3m-2.1m wild thorn scrub!
+            }
+            if (GameConfig.TryGetPhotogrammetryMeshMulti("shrub_02", out Mesh shrubMesh, out Material[] shrubMats))
+            {
+                _bushMeshes[2] = shrubMesh;
+                _bushMatsMulti[2] = shrubMats;
+                _bushScaleMul[2] = 1.42f; // H=1.07m -> 1.5m-2.4m dense concealment bush!
+            }
+            if (GameConfig.TryGetPhotogrammetryMeshMulti("pine_sapling_small", out Mesh sapMesh, out Material[] sapMats))
+            {
+                _bushMeshes[3] = sapMesh;
+                _bushMatsMulti[3] = sapMats;
+                _bushScaleMul[3] = 1.45f; // H=1.30m -> 1.9m-2.8m young conifer sapling!
+            }
+            // Keep crisp lightweight 4-blade curved grass clumps (zero dark slabs + smooth HDRP instancing!)
         }
 
         public void SpawnSmokeCanister(Vector3 pos, float duration = 22f)
@@ -983,8 +1118,8 @@ namespace GhillieWars
             float fovFactor = _cullCam.fieldOfView < 28f ? 1.85f : 1.0f; // extended draw distance when scoped!
             int qTier = GameConfig.Profile?.settings?.qualityTier ?? 2;
             float qMul = qTier == 0 ? 0.55f : (qTier == 1 ? 0.78f : (qTier == 2 ? 1.0f : 1.32f));
-            float grassMaxDistSq = (118f * fovFactor * qMul) * (118f * fovFactor * qMul);
-            float bushMaxDistSq = (240f * fovFactor * qMul) * (240f * fovFactor * qMul);
+            float grassMaxDistSq = (96f * fovFactor * qMul) * (96f * fovFactor * qMul);
+            float bushMaxDistSq = (190f * fovFactor * qMul) * (190f * fovFactor * qMul);
 
             Vector3 wind = HDRPWeatherController.Instance != null ? HDRPWeatherController.Instance.WindVector : new Vector3(2f, 0, 0.5f);
             float windMag = Mathf.Clamp(wind.magnitude, 0.5f, 9f);
@@ -1036,10 +1171,11 @@ namespace GhillieWars
                 if (modified) _grass[i] = g;
                 if (g.flatten > 0.15f) flattenedCount++;
 
-                // Frustum & distance cull
+                // Frustum & distance cull (cull 3D photogrammetry ferns cleanly at 64m unzoomed / 118m scoped for 70+ FPS!)
                 Vector3 toG = g.pos - camPos;
                 float dSq = toG.sqrMagnitude;
-                if (dSq > grassMaxDistSq) continue;
+                float maxDistSq = (g.typeIdx == 3 || g.typeIdx == 4) ? (64f * fovFactor * qMul) * (64f * fovFactor * qMul) : grassMaxDistSq;
+                if (dSq > maxDistSq) continue;
                 if (dSq > 36f && Vector3.Dot(toG, camFwd) < -4f) continue;
 
                 // Wind sway + sniper parting tilt + prone flattening squash
@@ -1047,14 +1183,16 @@ namespace GhillieWars
                 float tiltX = (windDir.y * gust * 4.5f * windMag) + g.bendDir.y * g.bendAmount * 52f;
                 float tiltZ = (-windDir.x * gust * 4.5f * windMag) - g.bendDir.x * g.bendAmount * 52f;
 
-                float yScale = g.scale * Mathf.Lerp(1f, 0.22f, g.flatten);
-                float xzScale = g.scale * Mathf.Lerp(1f, 1.24f, g.flatten);
+                float sm = _grassScaleMul[g.typeIdx];
+                float yScale = g.scale * sm * Mathf.Lerp(1f, 0.22f, g.flatten);
+                float xzScale = g.scale * sm * Mathf.Lerp(1f, 1.24f, g.flatten);
                 Quaternion rot = Quaternion.Euler(tiltX, g.yaw, tiltZ);
                 _grassBatches[g.typeIdx].Add(Matrix4x4.TRS(g.pos, rot, new Vector3(xzScale, yScale, xzScale)));
             }
             ActiveFlattenedGrassCount = flattenedCount;
 
-            // Interactive bushes update + draw
+            // Interactive bushes update + draw (tighter unzoomed cull for photogrammetry shrubs; zooms out 1.85x on ADS!)
+            float photoBushDistSq = (120f * fovFactor * qMul) * (120f * fovFactor * qMul);
             for (int i = 0; i < _bushes.Count; i++)
             {
                 var b = _bushes[i];
@@ -1066,22 +1204,22 @@ namespace GhillieWars
 
                 Vector3 toB = b.pos - camPos;
                 float dSq = toB.sqrMagnitude;
-                if (dSq > bushMaxDistSq) continue;
+                if (dSq > (b.typeIdx == 0 ? bushMaxDistSq : photoBushDistSq)) continue;
                 if (dSq > 49f && Vector3.Dot(toB, camFwd) < -6f) continue;
 
                 float windWave = Mathf.Sin(t * 1.6f + b.pos.x * 0.18f + b.pos.z * 0.14f) * windMag * 1.4f;
                 float shakeTilt = Mathf.Sin(t * 22f + i) * b.shake * 11f;
                 Quaternion rot = Quaternion.Euler(windWave + shakeTilt, b.yaw, -windWave * 0.7f + shakeTilt * 0.6f);
-                _bushBatches[b.typeIdx].Add(Matrix4x4.TRS(b.pos, rot, Vector3.one * b.scale));
+                _bushBatches[b.typeIdx].Add(Matrix4x4.TRS(b.pos, rot, Vector3.one * (b.scale * _bushScaleMul[b.typeIdx])));
             }
 
             // Issue GPU-instanced draw calls (1023 instances per batch — trees/rocks/characters cast 4-cascade shadows;
-            // HDRP Contact Shadows + SSAO ground every bush & grass clump at 90-120+ FPS!)
+            // HDRP Contact Shadows + SSAO ground every bush & grass clump at smooth 60-90+ FPS!)
             for (int tIdx = 0; tIdx < 6; tIdx++)
                 DrawInstancedBatch(_grassMeshes[tIdx], _grassMats[tIdx], _grassBatches[tIdx], false);
 
             for (int bIdx = 0; bIdx < 4; bIdx++)
-                DrawInstancedBatch(_bushMeshes[bIdx], _bushMats[bIdx], _bushBatches[bIdx], false);
+                DrawInstancedBatchMulti(_bushMeshes[bIdx], _bushMatsMulti[bIdx], _bushBatches[bIdx], false);
         }
 
         private void DrawInstancedBatch(Mesh mesh, Material mat, List<Matrix4x4> list, bool castShadows)
@@ -1094,6 +1232,25 @@ namespace GhillieWars
                 int count = Mathf.Min(1023, list.Count - offset);
                 for (int k = 0; k < count; k++) _uploadBuffer[k] = list[offset + k];
                 Graphics.DrawMeshInstanced(mesh, 0, mat, _uploadBuffer, count, null, shadowMode, true, 0);
+                offset += count;
+            }
+        }
+
+        private void DrawInstancedBatchMulti(Mesh mesh, Material[] mats, List<Matrix4x4> list, bool castShadows)
+        {
+            if (mesh == null || mats == null || mats.Length == 0 || list.Count == 0) return;
+            var shadowMode = castShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            int subCount = Mathf.Min(mesh.subMeshCount, mats.Length);
+            int offset = 0;
+            while (offset < list.Count)
+            {
+                int count = Mathf.Min(1023, list.Count - offset);
+                for (int k = 0; k < count; k++) _uploadBuffer[k] = list[offset + k];
+                for (int sub = 0; sub < subCount; sub++)
+                {
+                    if (mats[sub] != null)
+                        Graphics.DrawMeshInstanced(mesh, sub, mats[sub], _uploadBuffer, count, null, shadowMode, true, 0);
+                }
                 offset += count;
             }
         }

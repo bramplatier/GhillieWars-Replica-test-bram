@@ -29,16 +29,34 @@ namespace GhillieWars
             return pf;
         }
 
+        public static GameObject LoadModelPrefab(string relativePath)
+        {
+            if (string.IsNullOrEmpty(relativePath)) return null;
+            string key = "Model:" + relativePath;
+            if (_photoPrefabCache.TryGetValue(key, out var cached)) return cached;
+            var pf = Resources.Load<GameObject>($"Models/{relativePath}");
+            _photoPrefabCache[key] = pf;
+            return pf;
+        }
+
         public static bool TryGetPhotogrammetryMesh(string id, out Mesh mesh, out Material mat)
         {
             mesh = null; mat = null;
+            if (!TryGetPhotogrammetryMeshMulti(id, out mesh, out Material[] mats) || mats == null || mats.Length == 0) return false;
+            mat = mats[0];
+            return mat != null;
+        }
+
+        public static bool TryGetPhotogrammetryMeshMulti(string id, out Mesh mesh, out Material[] mats)
+        {
+            mesh = null; mats = null;
             var pf = LoadPhotogrammetryPrefab(id);
             if (pf == null) return false;
             var mf = pf.GetComponentInChildren<MeshFilter>();
             var mr = pf.GetComponentInChildren<MeshRenderer>();
-            if (mf == null || mf.sharedMesh == null || mr == null || mr.sharedMaterial == null) return false;
+            if (mf == null || mf.sharedMesh == null || mr == null || mr.sharedMaterials == null || mr.sharedMaterials.Length == 0) return false;
             mesh = mf.sharedMesh;
-            mat = mr.sharedMaterial;
+            mats = mr.sharedMaterials;
             return true;
         }
 

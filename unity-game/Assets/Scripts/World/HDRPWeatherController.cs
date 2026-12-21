@@ -157,11 +157,10 @@ namespace GhillieWars
             _vignette.color.Override(new Color(0.02f, 0.03f, 0.02f, 1f));
 
             _shadows = _profile.Add<HDShadowSettings>(true);
-            _shadows.maxShadowDistance.Override(280f);
-            _shadows.cascadeShadowSplitCount.Override(4);
-            _shadows.cascadeShadowSplit0.Override(0.045f);
-            _shadows.cascadeShadowSplit1.Override(0.16f);
-            _shadows.cascadeShadowSplit2.Override(0.42f);
+            _shadows.maxShadowDistance.Override(145f);
+            _shadows.cascadeShadowSplitCount.Override(3);
+            _shadows.cascadeShadowSplit0.Override(0.08f);
+            _shadows.cascadeShadowSplit1.Override(0.32f);
 
             // HDRP 17 Screen-Space Global Illumination (SSGI — opt-in via Settings / Ultra so default High stays 120+ FPS!)
             _ssgi = _profile.Add<GlobalIllumination>(true);

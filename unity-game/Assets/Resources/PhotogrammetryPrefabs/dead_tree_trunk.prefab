@@ -51,7 +51,7 @@ PrefabInstance:
     - target: {fileID: -7511558181221131132, guid: d01c9bbdc9e3dce46b8e64864551832b, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
-      objectReference: {fileID: 2100000, guid: 684ac2f1ec47ef54fb7a280fc9b639be, type: 2}
+      objectReference: {fileID: 2100000, guid: de100415754af7f4c8ab8dbd1bc45e51, type: 2}
     - target: {fileID: 919132149155446097, guid: d01c9bbdc9e3dce46b8e64864551832b, type: 3}
       propertyPath: m_Name
       value: dead_tree_trunk

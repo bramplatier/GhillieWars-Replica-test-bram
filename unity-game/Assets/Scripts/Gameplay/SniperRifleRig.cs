@@ -27,7 +27,7 @@ namespace GhillieWars
         private readonly List<Renderer> _wrapRenderers = new List<Renderer>();
         private readonly List<Renderer> _handRenderers = new List<Renderer>();
         private readonly List<Material> _ownedMats = new List<Material>();
-        private Material _brassMat;
+        private static Material s_sharedBrassMat;
 
         private float _muzzleFlashTimer;
         private float _boltAnim;
@@ -39,6 +39,7 @@ namespace GhillieWars
         private bool _magOutPlayed;
         private bool _magInPlayed;
         private Vector3 _baseLocalPos;
+        private Vector3 _boltBaseLocalPos;
         private Vector3 _magBaseLocalPos;
         private Vector3 _rightHandBasePos;
         private Quaternion _rightHandBaseRot;
@@ -85,78 +86,86 @@ namespace GhillieWars
             Material darkSteelMat = TrackMat(GameConfig.CreatePBRMaterial("weapon_steel_ph", new Color(0.24f, 0.25f, 0.27f), 1.0f, 2.0f, 0.62f));
             darkSteelMat.SetFloat("_Metallic", 0.85f);
 
-            Material cheekPadMat = TrackMat(GameConfig.CreatePBRMaterial("weapon_leather", new Color(0.42f, 0.36f, 0.30f), 1.1f, 2.5f, 0.34f));
+            Material cheekPadMat = TrackMat(GameConfig.CreatePBRMaterial("gear_leather", new Color(0.42f, 0.36f, 0.30f), 1.1f, 2.5f, 0.34f));
             Material rubberMat = TrackMat(GameConfig.CreateSolidColorMaterial(new Color(0.08f, 0.085f, 0.09f), 0.22f, 0.04f));
             Material boltSteelMat = TrackMat(GameConfig.CreateSolidColorMaterial(new Color(0.56f, 0.58f, 0.60f), 0.84f, 0.94f));
             Material opticGlassMat = TrackMat(GameConfig.CreateSolidColorMaterial(new Color(0.06f, 0.22f, 0.24f), 0.98f, 0.35f));
-            _brassMat = TrackMat(GameConfig.CreateSolidColorMaterial(new Color(0.84f, 0.68f, 0.28f), 0.86f, 0.95f));
+            if (s_sharedBrassMat == null) s_sharedBrassMat = GameConfig.CreateSolidColorMaterial(new Color(0.84f, 0.68f, 0.28f), 0.86f, 0.95f);
 
-            // 1. Sculpted ergonomic chassis/wood stock + rubber buttpad + raised cheek rest + pistol grip
-            AddMeshPart("StockChassis", WeaponMeshFactory.BuildRifleStock(isWood, isVss), Vector3.zero, Quaternion.identity, Vector3.one, stockMat);
-            if (!isVss)
+            Vector3 scopeOrigin = new Vector3(0f, 0.104f, 0.072f);
+            float barrelLen = isVss ? 0.18f : (Def.id == "vz54" ? 0.68f : (Def.id == "m40a3" ? 0.65f : 0.62f));
+            float muzzleZ = isVss ? 0.76f : (HasSuppressor ? 0.185f + barrelLen + 0.24f : 0.185f + barrelLen + 0.072f);
+
+            // Section 29.4: Instantiate Blender-sculpted high-poly hard-surface FBX Sniper Rifle!
+            var aaaRiflePrefab = GameConfig.LoadModelPrefab($"Weapons/Rifle_{Def.id}_AAA");
+            if (aaaRiflePrefab != null)
             {
-                AddMeshPart("CheekRiser", WeaponMeshFactory.BuildCheekRiser(), Vector3.zero, Quaternion.identity, Vector3.one, isWood ? cheekPadMat : rubberMat);
-                AddMeshPart("RecoilButtpad", WeaponMeshFactory.BuildTurnedZ("Buttpad", new[] { -0.452f, -0.428f }, new[] { 0.018f, 0.020f }, 12),
-                    new Vector3(0f, -0.028f, 0f), Quaternion.identity, new Vector3(1f, 3.1f, 1f), rubberMat);
-                AddMeshPart("PistolGrip", WeaponMeshFactory.BuildPistolGrip(), Vector3.zero, Quaternion.identity, Vector3.one, isWood ? stockMat : rubberMat);
-            }
+                var inst = Instantiate(aaaRiflePrefab, transform);
+                inst.name = $"AAA_Rifle_{Def.id}";
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                inst.transform.localScale = Vector3.one;
 
-            // 2. Machined cylindrical receiver + stainless bolt body + ejection port + Picatinny 1913 rail
-            AddMeshPart("Receiver", WeaponMeshFactory.BuildMachinedReceiver(), new Vector3(0f, 0.036f, 0f), Quaternion.identity, Vector3.one, gunmetalMat);
-            AddMeshPart("BoltBodyExposed", WeaponMeshFactory.BuildTurnedZ("BoltCyl", new[] { -0.02f, 0.095f }, new[] { 0.010f, 0.010f }, 14),
-                new Vector3(0.014f, 0.038f, 0.012f), Quaternion.identity, Vector3.one, boltSteelMat);
-            AddMeshPart("PicatinnyRail", WeaponMeshFactory.BuildPicatinnyRail(0.21f, 12), new Vector3(0f, 0.056f, -0.028f), Quaternion.identity, Vector3.one, darkSteelMat);
+                foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    var srcMats = r.sharedMaterials;
+                    var mapped = new Material[srcMats.Length];
+                    for (int m = 0; m < srcMats.Length; m++)
+                    {
+                        string sn = srcMats[m] != null ? srcMats[m].name : "";
+                        if (sn.Contains("Stock")) mapped[m] = stockMat;
+                        else if (sn.Contains("Gunmetal")) mapped[m] = gunmetalMat;
+                        else if (sn.Contains("DarkSteel")) mapped[m] = darkSteelMat;
+                        else if (sn.Contains("PolishedBolt")) mapped[m] = boltSteelMat;
+                        else if (sn.Contains("Rubber")) mapped[m] = rubberMat;
+                        else if (sn.Contains("Leather")) mapped[m] = cheekPadMat;
+                        else if (sn.Contains("OpticGlass")) mapped[m] = opticGlassMat;
+                        else mapped[m] = gunmetalMat;
+                    }
+                    r.sharedMaterials = mapped;
+                }
 
-            // Trigger guard & curved match trigger
-            AddMeshPart("TriggerGuard", WeaponMeshFactory.BuildTriggerGuard(), new Vector3(0f, -0.022f, -0.014f), Quaternion.identity, Vector3.one, darkSteelMat);
+                _boltHandle = FindChildByPrefix(inst.transform, "Part_BoltHandle");
+                if (_boltHandle != null) _boltBaseLocalPos = _boltHandle.localPosition;
+                _magazine = FindChildByPrefix(inst.transform, "Part_Magazine");
+                if (_magazine != null) _magBaseLocalPos = _magazine.localPosition;
 
-            // Detachable ribbed box magazine (animated during reload!)
-            var magGo = AddMeshPart("Magazine", WeaponMeshFactory.BuildMagazine(isVss), new Vector3(0f, -0.028f, 0.095f),
-                Quaternion.Euler(isVss ? 14f : 4f, 0f, 0f), Vector3.one, darkSteelMat);
-            _magazine = magGo.transform;
-            _magBaseLocalPos = _magazine.localPosition;
-
-            // 3. Fluted free-floating match barrel + multi-baffle muzzle brake or knurled suppressor
-            float barrelStartZ = 0.185f;
-            float barrelLen = isVss ? 0.18f : Mathf.Clamp(Def.length * 0.56f, 0.56f, 0.72f);
-            AddMeshPart("FlutedBarrel", WeaponMeshFactory.BuildFlutedBarrel(barrelLen, !isWood),
-                new Vector3(0f, 0.037f, barrelStartZ), Quaternion.identity, Vector3.one, gunmetalMat);
-
-            float muzzleZ = barrelStartZ + barrelLen;
-            if (HasSuppressor)
-            {
-                AddMeshPart("Suppressor", WeaponMeshFactory.BuildSuppressor(isVss),
-                    new Vector3(0f, 0.037f, isVss ? 0.34f : muzzleZ - 0.015f), Quaternion.identity, Vector3.one, darkSteelMat);
-                muzzleZ = isVss ? 0.77f : muzzleZ + 0.24f;
+                var brakeT = FindChildByPrefix(inst.transform, "Part_MuzzleBrake");
+                if (brakeT != null) brakeT.gameObject.SetActive(!HasSuppressor && !isVss);
+                var supT = FindChildByPrefix(inst.transform, "Part_Suppressor");
+                if (supT != null) supT.gameObject.SetActive(HasSuppressor);
+                var bipodT = FindChildByPrefix(inst.transform, "Part_Bipod");
+                if (bipodT != null) bipodT.gameObject.SetActive(HasBipod && !isVss);
             }
             else
             {
-                AddMeshPart("MuzzleBrake", WeaponMeshFactory.BuildMuzzleBrake(),
-                    new Vector3(0f, 0.037f, muzzleZ - 0.004f), Quaternion.identity, Vector3.one, darkSteelMat);
-                muzzleZ += 0.072f;
+                // Procedural fallback if FBX missing
+                AddMeshPart("StockChassis", WeaponMeshFactory.BuildRifleStock(isWood, isVss), Vector3.zero, Quaternion.identity, Vector3.one, stockMat);
+                if (!isVss)
+                {
+                    AddMeshPart("CheekRiser", WeaponMeshFactory.BuildCheekRiser(), Vector3.zero, Quaternion.identity, Vector3.one, isWood ? cheekPadMat : rubberMat);
+                    AddMeshPart("RecoilButtpad", WeaponMeshFactory.BuildTurnedZ("Buttpad", new[] { -0.452f, -0.428f }, new[] { 0.018f, 0.020f }, 12),
+                        new Vector3(0f, -0.028f, 0f), Quaternion.identity, new Vector3(1f, 3.1f, 1f), rubberMat);
+                    AddMeshPart("PistolGrip", WeaponMeshFactory.BuildPistolGrip(), Vector3.zero, Quaternion.identity, Vector3.one, isWood ? stockMat : rubberMat);
+                }
+                AddMeshPart("Receiver", WeaponMeshFactory.BuildMachinedReceiver(), new Vector3(0f, 0.036f, 0f), Quaternion.identity, Vector3.one, gunmetalMat);
+                AddMeshPart("PicatinnyRail", WeaponMeshFactory.BuildPicatinnyRail(0.21f, 12), new Vector3(0f, 0.056f, -0.028f), Quaternion.identity, Vector3.one, darkSteelMat);
+                AddMeshPart("TriggerGuard", WeaponMeshFactory.BuildTriggerGuard(), new Vector3(0f, -0.022f, -0.014f), Quaternion.identity, Vector3.one, darkSteelMat);
+                var magGo = AddMeshPart("Magazine", WeaponMeshFactory.BuildMagazine(isVss), new Vector3(0f, -0.028f, 0.095f),
+                    Quaternion.Euler(isVss ? 14f : 4f, 0f, 0f), Vector3.one, darkSteelMat);
+                _magazine = magGo.transform;
+                _magBaseLocalPos = _magazine.localPosition;
+                AddMeshPart("FlutedBarrel", WeaponMeshFactory.BuildFlutedBarrel(barrelLen, !isWood), new Vector3(0f, 0.037f, 0.185f), Quaternion.identity, Vector3.one, gunmetalMat);
+                if (HasSuppressor) AddMeshPart("Suppressor", WeaponMeshFactory.BuildSuppressor(isVss), new Vector3(0f, 0.037f, isVss ? 0.34f : 0.185f + barrelLen - 0.015f), Quaternion.identity, Vector3.one, darkSteelMat);
+                else AddMeshPart("MuzzleBrake", WeaponMeshFactory.BuildMuzzleBrake(), new Vector3(0f, 0.037f, 0.185f + barrelLen - 0.004f), Quaternion.identity, Vector3.one, darkSteelMat);
+                AddMeshPart("ScopeTube", WeaponMeshFactory.BuildTacticalScopeTube(), scopeOrigin, Quaternion.identity, Vector3.one, darkSteelMat);
+                _boltHandle = new GameObject("BoltPivot").transform;
+                _boltHandle.SetParent(transform, false);
+                _boltHandle.localPosition = new Vector3(0.016f, 0.039f, -0.016f);
+                _boltBaseLocalPos = _boltHandle.localPosition;
+                AddMeshPart("BoltStem", WeaponMeshFactory.BuildTurnedZ("BoltStem", new[] { 0f, 0.042f }, new[] { 0.0055f, 0.0048f }, 10),
+                    Vector3.zero, Quaternion.Euler(14f, 84f, 0f), Vector3.one, boltSteelMat, _boltHandle);
             }
-
-            // 4. Precision Variable Tactical Scope + Dual Mount Rings + Elevation/Windage/Parallax Turrets + Coated Objective Lens
-            Vector3 scopeOrigin = new Vector3(0f, 0.102f, 0.072f);
-            AddMeshPart("ScopeTube", WeaponMeshFactory.BuildTacticalScopeTube(), scopeOrigin, Quaternion.identity, Vector3.one, darkSteelMat);
-            AddMeshPart("ScopeObjectiveGlass", WeaponMeshFactory.BuildTurnedZ("ScopeGlass", new[] { 0f, 0.005f }, new[] { 0.027f, 0.027f }, 22),
-                scopeOrigin + new Vector3(0f, 0f, 0.224f), Quaternion.identity, Vector3.one, opticGlassMat);
-            AddMeshPart("ScopeOcularGlass", WeaponMeshFactory.BuildTurnedZ("ScopeOcular", new[] { -0.004f, 0f }, new[] { 0.019f, 0.019f }, 20),
-                scopeOrigin + new Vector3(0f, 0f, -0.172f), Quaternion.identity, Vector3.one, opticGlassMat);
-
-            // Dual 30mm tactical mount rings with rail clamp bases
-            float[] ringZs = { 0.012f, 0.132f };
-            foreach (float rz in ringZs)
-            {
-                AddMeshPart("ScopeRingCollar", WeaponMeshFactory.BuildTurnedZ("RingCollar", new[] { -0.011f, 0.011f }, new[] { 0.0225f, 0.0225f }, 18),
-                    new Vector3(0f, 0.102f, rz), Quaternion.identity, Vector3.one, gunmetalMat);
-                AddMeshPart("ScopeRingClamp", WeaponMeshFactory.BuildTurnedZ("RingClamp", new[] { -0.010f, 0.010f }, new[] { 0.014f, 0.014f }, 8),
-                    new Vector3(0f, 0.074f, rz), Quaternion.identity, new Vector3(1.1f, 1.5f, 1f), gunmetalMat);
-            }
-            // Stepped knurled Elevation (top), Windage (right) & Side-Focus Parallax (left) Turrets!
-            AddMeshPart("TurretElevation", WeaponMeshFactory.BuildScopeTurret(), scopeOrigin + new Vector3(0f, 0.014f, 0.004f), Quaternion.Euler(-90f, 0f, 0f), Vector3.one, gunmetalMat);
-            AddMeshPart("TurretWindage", WeaponMeshFactory.BuildScopeTurret(), scopeOrigin + new Vector3(0.014f, 0f, 0.004f), Quaternion.Euler(0f, 90f, 0f), Vector3.one, gunmetalMat);
-            AddMeshPart("TurretParallax", WeaponMeshFactory.BuildScopeTurret(), scopeOrigin + new Vector3(-0.014f, 0f, 0.004f), Quaternion.Euler(0f, -90f, 0f), Vector3.one * 0.88f, gunmetalMat);
 
             ScopeLensPoint = new GameObject("ScopeLensPoint").transform;
             ScopeLensPoint.SetParent(transform, false);
@@ -177,25 +186,6 @@ namespace GhillieWars
             EjectionPort = new GameObject("EjectionPort").transform;
             EjectionPort.SetParent(transform, false);
             EjectionPort.localPosition = new Vector3(0.026f, 0.044f, 0.048f);
-
-            // 5. Swept Tactical Bolt Handle + Knurled Teardrop Bolt Knob
-            _boltHandle = new GameObject("BoltPivot").transform;
-            _boltHandle.SetParent(transform, false);
-            _boltHandle.localPosition = new Vector3(0.016f, 0.039f, -0.016f);
-            AddMeshPart("BoltStem", WeaponMeshFactory.BuildTurnedZ("BoltStem", new[] { 0f, 0.042f }, new[] { 0.0055f, 0.0048f }, 10),
-                new Vector3(0f, 0f, 0f), Quaternion.Euler(14f, 84f, 0f), Vector3.one, boltSteelMat, _boltHandle);
-            AddMeshPart("BoltKnob", WeaponMeshFactory.BuildTurnedZ("BoltKnob", new[] { 0f, 0.006f, 0.018f, 0.028f }, new[] { 0.005f, 0.0105f, 0.0115f, 0.006f }, 14, 0.0008f, 10, 0.006f, 0.022f),
-                new Vector3(0.040f, -0.009f, -0.004f), Quaternion.Euler(18f, 84f, 0f), Vector3.one, darkSteelMat, _boltHandle);
-
-            // 6. Articulated Harris-style Notched Bipod with swivel mount & rubber feet
-            if (HasBipod && !isVss)
-            {
-                AddMeshPart("BipodMount", WeaponMeshFactory.BuildTurnedZ("BipodMount", new[] { -0.022f, 0.022f }, new[] { 0.016f, 0.016f }, 10),
-                    new Vector3(0f, -0.032f, 0.43f), Quaternion.identity, Vector3.one, darkSteelMat);
-                var legMesh = WeaponMeshFactory.BuildTurnedZ("BipodLeg", new[] { 0f, 0.015f, 0.16f, 0.175f, 0.24f }, new[] { 0.0095f, 0.0082f, 0.0078f, 0.0065f, 0.0085f }, 12);
-                AddMeshPart("BipodLegL", legMesh, new Vector3(-0.018f, -0.035f, 0.43f), Quaternion.Euler(66f, 0f, -24f), Vector3.one, darkSteelMat);
-                AddMeshPart("BipodLegR", legMesh, new Vector3( 0.018f, -0.035f, 0.43f), Quaternion.Euler(66f, 0f,  24f), Vector3.one, darkSteelMat);
-            }
 
             // 7. Camo-matched ghillie Foliage Wrap (positioned forward on barrel & top of scope — never blocking 1P bolt/receiver view!)
             if (HasWrap)
@@ -239,24 +229,34 @@ namespace GhillieWars
             _baseLocalPos = transform.localPosition;
         }
 
+        private static Transform FindChildByPrefix(Transform root, string prefix)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith(prefix)) return t;
+            return null;
+        }
+
         private void BuildFirstPersonHands(string camoId)
         {
             var preset = GameConfig.GetCamo(camoId);
             Color sleeveTint = Color.Lerp(new Color(0.18f, 0.21f, 0.16f), GameConfig.ParseHex(preset.primaryColor, new Color(0.24f, 0.30f, 0.20f)) * 0.72f, 0.55f);
-            Material gloveMat = TrackMat(GameConfig.CreatePBRMaterial("weapon_leather", new Color(0.22f, 0.20f, 0.18f), 1.1f, 2.8f, 0.24f));
+            Material gloveMat = TrackMat(GameConfig.CreatePBRMaterial("gear_leather", new Color(0.26f, 0.23f, 0.20f), 1.15f, 3.0f, 0.26f));
             Material sleeveMat = TrackMat(GameConfig.CreatePBRMaterial("cloth_bdu", sleeveTint, 1.25f, 3.6f, 0.14f));
+            Material cuffBurlapMat = TrackMat(GameConfig.CreatePBRMaterial("ghillie_hessian", Color.Lerp(sleeveTint, GameConfig.ParseHex(preset.accentColor, new Color(0.36f, 0.40f, 0.26f)), 0.55f), 1.35f, 4.2f, 0.10f));
 
             _firstPersonHandsRoot = new GameObject("FirstPersonHands").transform;
             _firstPersonHandsRoot.SetParent(transform, false);
 
-            // Left Support Hand cradling underside of forend + tucked BDU forearm wrist
+            // Left Support Hand cradling underside of forend + tucked BDU forearm wrist + slim 3D Hessian ghillie cuff!
             _leftHand = new GameObject("LeftSupportHand").transform;
             _leftHand.SetParent(_firstPersonHandsRoot, false);
-            _leftHand.localPosition = new Vector3(-0.014f, -0.028f, 0.305f);
-            _leftHand.localRotation = Quaternion.Euler(4f, 12f, -10f);
+            _leftHand.localPosition = new Vector3(-0.012f, -0.046f, 0.295f);
+            _leftHand.localRotation = Quaternion.Euler(6f, 12f, -10f);
             AddHandPart("LeftGlove", WeaponMeshFactory.BuildGlovedHand(true), Vector3.zero, Quaternion.identity, Vector3.one, gloveMat, _leftHand);
-            AddHandPart("LeftForearm", WeaponMeshFactory.BuildSculptedBodySegment("FP_ForearmL", 0.32f, 0.042f, 0.046f, 0.034f, 0.92f, 0.08f),
-                new Vector3(-0.042f, -0.095f, -0.175f), Quaternion.Euler(70f, 12f, -8f), Vector3.one, sleeveMat, _leftHand);
+            AddHandPart("LeftForearm", WeaponMeshFactory.BuildSculptedBodySegment("FP_ForearmL", 0.32f, 0.038f, 0.043f, 0.032f, 0.92f, 0.08f),
+                new Vector3(-0.044f, -0.102f, -0.172f), Quaternion.Euler(70f, 12f, -8f), Vector3.one, sleeveMat, _leftHand);
+            AddHandPart("LeftGhillieCuff", WeaponMeshFactory.BuildSculptedBodySegment("FP_CuffL", 0.09f, 0.042f, 0.045f, 0.040f, 0.94f, 0.10f),
+                new Vector3(-0.038f, -0.086f, -0.145f), Quaternion.Euler(70f, 12f, -8f), Vector3.one, cuffBurlapMat, _leftHand);
 
             // Right Trigger / Bolt Hand on pistol grip (animates up to cycle bolt & swap magazine!)
             _rightHand = new GameObject("RightGripHand").transform;
@@ -266,8 +266,10 @@ namespace GhillieWars
             _rightHand.localPosition = _rightHandBasePos;
             _rightHand.localRotation = _rightHandBaseRot;
             AddHandPart("RightGlove", WeaponMeshFactory.BuildGlovedHand(false), Vector3.zero, Quaternion.identity, Vector3.one, gloveMat, _rightHand);
-            AddHandPart("RightForearm", WeaponMeshFactory.BuildSculptedBodySegment("FP_ForearmR", 0.32f, 0.044f, 0.052f, 0.040f, 0.92f, 0.07f),
+            AddHandPart("RightForearm", WeaponMeshFactory.BuildSculptedBodySegment("FP_ForearmR", 0.32f, 0.042f, 0.048f, 0.038f, 0.92f, 0.07f),
                 new Vector3(0.052f, -0.042f, -0.19f), Quaternion.Euler(80f, -14f, 10f), Vector3.one, sleeveMat, _rightHand);
+            AddHandPart("RightGhillieCuff", WeaponMeshFactory.BuildSculptedBodySegment("FP_CuffR", 0.09f, 0.046f, 0.049f, 0.044f, 0.94f, 0.10f),
+                new Vector3(0.044f, -0.034f, -0.145f), Quaternion.Euler(80f, -14f, 10f), Vector3.one, cuffBurlapMat, _rightHand);
         }
 
         private void AddHandPart(string n, Mesh mesh, Vector3 pos, Quaternion rot, Vector3 scale, Material mat, Transform parent)
@@ -334,12 +336,12 @@ namespace GhillieWars
 
         private void EjectBrassCasing()
         {
-            if (EjectionPort == null || _brassMat == null) return;
+            if (EjectionPort == null || s_sharedBrassMat == null) return;
             var go = new GameObject("EjectedBrass762");
             go.transform.position = EjectionPort.position;
             go.transform.rotation = EjectionPort.rotation;
             go.AddComponent<MeshFilter>().sharedMesh = WeaponMeshFactory.BuildBrassCasing();
-            go.AddComponent<MeshRenderer>().sharedMaterial = _brassMat;
+            go.AddComponent<MeshRenderer>().sharedMaterial = s_sharedBrassMat;
             var shell = go.AddComponent<EjectedBrassShell>();
             Vector3 ejectVel = transform.right * Random.Range(1.4f, 2.2f) + transform.up * Random.Range(1.2f, 1.9f) - transform.forward * Random.Range(0.2f, 0.6f);
             shell.Launch(ejectVel, _isLocal1P);
@@ -403,7 +405,7 @@ namespace GhillieWars
                 }
 
                 _boltHandle.localRotation = Quaternion.Euler(0f, 0f, lift);
-                _boltHandle.localPosition = new Vector3(0.016f, 0.039f, -0.016f + pull);
+                _boltHandle.localPosition = _boltBaseLocalPos + new Vector3(0f, 0f, pull);
 
                 // Right hand physically reaches up & grips bolt knob through the cycle!
                 if (_rightHand != null && _reloadAnim <= 0f)

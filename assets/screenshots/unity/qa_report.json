@@ -1,0 +1,22 @@
+{
+  "active_maps_count": 3,
+  "concealment_match_prone": 0.52944,
+  "concealment_mismatch_stand": 0.04,
+  "concealment_check_passed": true,
+  "tripwire_flare_planted": true,
+  "flattened_grass_instances": 7,
+  "smoke_los_obstruction": 1.0,
+  "smoke_los_passed": true,
+  "ballistics_1s_drop_m": 4.600957,
+  "ballistics_1s_wind_drift_m": 0.7705512,
+  "dope_400m_drop_mils": 2.702083,
+  "dope_400m_wind_mils": 0.9659901,
+  "dope_solver_passed": true,
+  "ballistics_passed": true,
+  "heart_rate_bpm": 74.0,
+  "acoustic_mask_triggered": true,
+  "broken_shader_materials": 0,
+  "avg_fps": 39.0,
+  "exception_count": 0,
+  "exceptions": []
+}
